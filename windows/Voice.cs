@@ -68,7 +68,9 @@ public sealed class Voice : IDisposable
             };
             source.RecognizeCompleted += delegate(object sender, RecognizeCompletedEventArgs e) {
                 Post(source, delegate {
-                    bool deliver = finishing && !e.Cancelled && e.Error == null;
+                    // SAPI marks a normal RecognizeAsyncStop as cancelled too.
+                    // An explicit Stop detaches this engine, so Post ignores its completion.
+                    bool deliver = finishing && e.Error == null;
                     Close();
                     if (!deliver) status("Listening stopped. Check your microphone and try again.");
                     else if (words.Length == 0) status("No speech recognized. Hold to try again.");
