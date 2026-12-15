@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Threading.Tasks;
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -44,29 +47,116 @@ internal static class Setup
         }
     }
 
-    private static void Install()
+    private static int Install()
     {
         string target = Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData), "Programs", "Parachuting");
         string shortcut = Path.Combine(Folder(Environment.SpecialFolder.Programs), "Parachuting.lnk");
         string exe = Path.Combine(target, "Parachuting.exe");
         string backup = target + "-previous-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         bool upgrading = Directory.Exists(target);
+        int result = 2;
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using (var font = new Font("Segoe UI", 10))
+        using (var titleFont = new Font("Segoe UI", 16, FontStyle.Bold))
+        using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+        using (var window = new Form {
+            Text = "Parachuting setup", Icon = icon, Font = font, AutoScaleMode = AutoScaleMode.Dpi,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = SystemColors.Window,
+            ForeColor = SystemColors.WindowText, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen
+        })
+        {
+            var stack = new FlowLayoutPanel {
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+                WrapContents = false, Padding = new Padding(21), Dock = DockStyle.Fill
+            };
+            var title = new Label { AutoSize = true, Font = titleFont,
+                Text = upgrading ? "Update Parachuting" : "Install Parachuting" };
+            var detail = new Label { AutoSize = true, MaximumSize = new Size(420, 0), UseMnemonic = false,
+                Margin = new Padding(3, 8, 3, 16),
+                Text = upgrading
+                    ? "Close Parachuting and any apps connected to it. Setup will save your previous installation in a separate folder."
+                    : "Add Parachuting to your Start menu for this Windows account. Python is included. You can choose your AI provider when the app opens." };
+            var progress = new ProgressBar { Width = 420, Height = 10, Style = ProgressBarStyle.Marquee,
+                Visible = false, AccessibleName = "Installation in progress" };
+            var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            var primary = new Button { Text = upgrading ? "Update" : "Install", AutoSize = true,
+                Padding = new Padding(14, 5, 14, 5), BackColor = SystemColors.Highlight,
+                ForeColor = SystemColors.HighlightText, FlatStyle = FlatStyle.Flat };
+            var cancel = new Button { Text = "Cancel", AutoSize = true, Padding = new Padding(14, 5, 14, 5),
+                UseVisualStyleBackColor = true, DialogResult = DialogResult.Cancel };
+            actions.Controls.AddRange(new Control[] { primary, cancel });
+            stack.Controls.AddRange(new Control[] { title, detail, progress, actions });
+            window.Controls.Add(stack);
+            window.CancelButton = cancel;
+            window.AcceptButton = primary;
+            bool busy = false;
+            window.FormClosing += (sender, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+            primary.Click += async delegate {
+                if (busy) return;
+                if (result == 0)
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = target, UseShellExecute = false });
+                        window.Close();
+                    }
+                    catch (Exception)
+                    {
+                        detail.Text = "Parachuting is installed. Open Start, search for Parachuting and select it to launch.";
+                    }
+                    return;
+                }
+                busy = true;
+                primary.Enabled = cancel.Enabled = false;
+                progress.Visible = true;
+                title.Text = upgrading ? "Updating Parachuting…" : "Installing Parachuting…";
+                detail.Text = "Setting up the app and its Start menu shortcut. Keep this window open.";
+                try
+                {
+                    await InstallFiles(target, shortcut, exe, backup, upgrading);
+                    result = 0;
+                    title.Text = "Parachuting is ready";
+                    detail.Text = "Open Parachuting now or find it later in Start." +
+                        (upgrading ? "\n\nYour previous installation is saved in\n" + backup : "");
+                    primary.Text = "Open Parachuting";
+                    cancel.Text = "Finish";
+                }
+                catch (Exception error)
+                {
+                    result = 1;
+                    title.Text = "Setup could not finish";
+                    detail.Text = (error is UnauthorizedAccessException
+                        ? "Check that you can save files in your Windows account."
+                        : "Close Parachuting and any connected apps, then check that you have enough disk space.") +
+                        "\n\n" + error.Message;
+                    primary.Text = "Try again";
+                    cancel.Text = "Close";
+                }
+                finally
+                {
+                    busy = false;
+                    progress.Visible = false;
+                    primary.Enabled = cancel.Enabled = true;
+                }
+            };
+            window.ShowDialog();
+        }
+        return result;
+    }
+
+    private static async Task InstallFiles(string target, string shortcut, string exe, string backup, bool upgrading)
+    {
         bool existingLink = File.Exists(shortcut);
         if (upgrading) Validate(target);
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
         dynamic link = shell.CreateShortcut(shortcut);
         if (existingLink && !string.Equals(link.TargetPath, exe, StringComparison.OrdinalIgnoreCase))
             throw new IOException("This Start menu shortcut already belongs to another program.");
-        string prompt = upgrading
-            ? "Close Parachuting, then choose OK to upgrade. The previous folder will be saved here.\n\n" + backup
-            : "Install for this account and create a Start menu shortcut?\n\n" + target;
-        if (MessageBox.Show(prompt, "Parachuting setup", MessageBoxButtons.OKCancel,
-            MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
-            throw new OperationCanceledException();
-
         // Older previews have no file inventory. Preserve that entire folder instead of merging trees.
         string incoming = target + "-incoming-" + Guid.NewGuid().ToString("N");
-        Extract(incoming);
+        await Task.Run(() => Extract(incoming));
         bool moved = false, published = false, createdLink = false;
         try
         {
@@ -100,9 +190,6 @@ internal static class Setup
             if (Directory.Exists(incoming)) Directory.Delete(incoming, true);
             throw;
         }
-        MessageBox.Show("Open Parachuting from Start. To uninstall, use Settings > Apps > Installed apps." +
-            (upgrading ? "\n\nPrevious version saved at\n" + backup : ""),
-            "Parachuting installed", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     [STAThread]
@@ -116,10 +203,8 @@ internal static class Setup
                 return 0;
             }
             if (args.Length != 0) throw new ArgumentException("Usage: ParachutingSetup.exe [/extract NEW_FOLDER]");
-            Install();
-            return 0;
+            return Install();
         }
-        catch (OperationCanceledException) { return 2; }
         catch (Exception e)
         {
             if (args.Length == 0) MessageBox.Show(e.Message, "Parachuting setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
