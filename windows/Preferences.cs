@@ -96,7 +96,7 @@ partial class Program
     {
         if(!preferencesChanged || review || exportOnly) return;
         string model=Get<TextBox>("Model").Text.Trim();
-        bool save=ValidModel(model) && Get<CheckBox>("Remote").IsChecked!=true;
+        bool save=ValidModel(model);
         var p=new Preferences { Provider=save?(string)Get<ComboBox>("Provider").SelectedItem:"Codex CLI",
             Model=save?model:"default",Mode=mode,Dark=Get<CheckBox>("Dark").IsChecked==true,
             Limit=(int)Get<ComboBox>("Limit").SelectedItem };

@@ -57,3 +57,80 @@ def test_invalid_spec_and_worker_frames():
     )
     assert len(result.stdout.splitlines()) == 2
     assert all("error" in json.loads(line) for line in result.stdout.splitlines())
+
+
+def test_safe_review_text_rejects_invisible_and_control_chars():
+    assert windows._safe_review_text("Click the Save button.\nThen confirm.")
+    assert not windows._safe_review_text("")
+    assert not windows._safe_review_text("   \t\n ")
+    assert not windows._safe_review_text("a" * 2001)
+    assert not windows._safe_review_text("Click\x00Save")
+    # Bidi override (U+202E), zero-width space (U+200B), and supplementary-plane tag (U+E0001)
+    assert not windows._safe_review_text("Click \u202eSave")
+    assert not windows._safe_review_text("Click \u200bSave")
+    assert not windows._safe_review_text("Click \U000e0001Save")
+    assert not windows._safe_review_text("Click\x07Save")
+
+
+def test_windows_audio_cap_keeps_audio_and_waits_for_consent(monkeypatch, capsys):
+    import asyncio
+    import threading
+    import types
+    from freefall import windows_audio
+
+    device = {"index": 0, "endpoint": "Test Mic", "isDefault": True, "name": "Windows default · Test Mic"}
+    monkeypatch.setattr(windows_audio, "devices", lambda: [device])
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+    cap_hit = threading.Event()
+
+    class FakeStream:
+        def __init__(self, **kwargs):
+            self.calls = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            cap_hit.set()
+            return False
+
+        def read(self, frames):
+            self.calls += 1
+            # Fill 60 seconds in 2 reads so the cap triggers immediately.
+            return (b"\x01\x00" * (frames * 600), False)
+
+    fake_sd = types.SimpleNamespace(
+        query_devices=lambda idx=None: {"default_samplerate": 16000},
+        RawInputStream=FakeStream,
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake_sd)
+
+    captured = {}
+
+    class FakeSTT:
+        async def transcribe(self, pcm, rate):
+            captured["len"] = len(pcm)
+            captured["rate"] = rate
+            return "hello from cap"
+
+    monkeypatch.setattr(windows_audio, "make_stt", lambda spec, cfg: FakeSTT())
+
+    call_num = {"n": 0}
+
+    def fake_readline():
+        call_num["n"] += 1
+        if call_num["n"] == 1:
+            return json.dumps(device) + "\n"
+        cap_hit.wait(timeout=5)
+        return "transcribe\n"
+
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(readline=fake_readline))
+
+    reply = asyncio.run(windows_audio.record())
+    out = capsys.readouterr().out.splitlines()
+    assert '{"ready":true}' in out
+    assert '{"full":true}' in out
+    assert reply == {"text": "hello from cap"}
+    assert captured["rate"] == 16000
+    assert captured["len"] >= 16000 * 2 * 60

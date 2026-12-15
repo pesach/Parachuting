@@ -48,6 +48,23 @@ try {
     if (![Desktop]::Matches($light,$light,667,51,$true)) { throw 'Identical frame refused' }
     if ([Desktop]::Matches($light,$dark,667,51,$true)) { throw 'Different target appearance accepted' }
     if ([Desktop]::Matches($light,$dark,0,0,$false)) { throw 'Changed frame accepted for keys' }
+    $flags = [Reflection.BindingFlags]'NonPublic,Static'
+    $keyStroke = [Desktop].GetMethod('KeyStroke',$flags)
+    if ($keyStroke.Invoke($null,@('control+a')).Length -ne 4) { throw 'control+a should be allowed' }
+    foreach ($blocked in 'control+tab','alt+f4','shift+enter') {
+        $rejected = $false
+        try { [void]$keyStroke.Invoke($null,@($blocked)) } catch { $rejected = $true }
+        if (!$rejected) { throw ('Blocked shortcut accepted: ' + $blocked) }
+    }
+    $programType = $asm.GetType('Program')
+    $safeReview = $programType.GetMethod('SafeReviewText',$flags)
+    if (!$safeReview.Invoke($null,@("Click Save`r`nNext"))) { throw 'Normal review text rejected' }
+    foreach ($bad in '',"Click`0Save",("Click " + [char]0x202E + "Save"),("Click " + [char]0x200B + "Save"),("Click " + [char]::ConvertFromUtf32(0xE0001) + "Save"),('a' * 2001)) {
+        if ($safeReview.Invoke($null,@($bad))) { throw 'Unsafe review text accepted' }
+    }
+    $validModel = $programType.GetMethod('ValidModel',$flags)
+    if (!$validModel.Invoke($null,@('gpt-4.1-mini'))) { throw 'Valid model rejected' }
+    if ($validModel.Invoke($null,@('bad model name!'))) { throw 'Invalid model accepted' }
     $voice = [Voice]::new([Action[string]]{throw 'Unexpected transcription'},[Action[string]]{param($message) Write-Verbose $message})
     try {
         if ($voice.Listening -or $voice.Transcribing) { throw 'Audio started without request' }

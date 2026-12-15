@@ -48,12 +48,26 @@ if ($DesktopOnly) { Write-Output $app; return }
 $site = (Resolve-Path -LiteralPath (Join-Path $Venv 'Lib\site-packages')).ProviderPath
 # Use the PSF embeddable build, not a machine-specific venv launcher or Windows Store interpreter.
 $archive = 'python-3.13.14-embed-amd64.zip'
+$expectedHash = '90b4e5b9898b72d744650524bff92377c367f44bd5fbd09e3148656c080ad907'
 $cache = Join-Path (Split-Path -Parent $release) $archive
 if (!(Test-Path -LiteralPath $cache)) {
-    Invoke-WebRequest -UseBasicParsing -Uri ('https://www.python.org/ftp/python/3.13.14/' + $archive) -OutFile $cache
-}
-if ((Get-FileHash -LiteralPath $cache -Algorithm SHA256).Hash -ne '90b4e5b9898b72d744650524bff92377c367f44bd5fbd09e3148656c080ad907') {
-    throw 'Embedded CPython digest differs from the PSF release checksum.'
+    $part = $cache + '.' + [Guid]::NewGuid().ToString('N') + '.part'
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri ('https://www.python.org/ftp/python/3.13.14/' + $archive) -OutFile $part
+        if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw 'Embedded CPython digest differs from the PSF release checksum.'
+        }
+        try {
+            Move-Item -LiteralPath $part -Destination $cache -ErrorAction Stop
+        } catch [IO.IOException] {
+            if (!(Test-Path -LiteralPath $cache) -or (Get-FileHash -LiteralPath $cache -Algorithm SHA256).Hash -ne $expectedHash) { throw }
+        }
+    } finally {
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+    }
+} elseif ((Get-FileHash -LiteralPath $cache -Algorithm SHA256).Hash -ne $expectedHash) {
+    Remove-Item -LiteralPath $cache -Force -ErrorAction SilentlyContinue
+    throw 'Cached embedded CPython digest differs from the PSF release checksum. Re-run build to re-download.'
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $runtime = Join-Path $app 'runtime'
@@ -93,7 +107,7 @@ Get-ChildItem -LiteralPath $app -File -Recurse | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName).Hash + ' ' + $_.FullName.Substring($app.Length + 1)
 } | Set-Content -LiteralPath $inventory -Encoding utf8
 $remove = Join-Path $app 'Uninstall.exe'
-& $csc @common /define:UNINSTALLER ('/resource:' + $inventory + ',installed.sha256') ('/out:' + $remove) $version (Join-Path $PSScriptRoot 'Uninstall.cs')
+& $csc @common /define:UNINSTALLER ('/resource:' + $inventory + ',installed.sha256') ('/out:' + $remove) $version (Join-Path $PSScriptRoot 'Credentials.cs') (Join-Path $PSScriptRoot 'Uninstall.cs')
 if ($LASTEXITCODE) { throw 'Uninstaller compilation failed.' }
 Protect-ParachutingBinary $remove
 $zip = Join-Path $release 'Parachuting-Windows-x64.zip'

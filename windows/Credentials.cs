@@ -134,17 +134,27 @@ public static class Credentials
         throw new InvalidOperationException("Could not remove the saved key (" + error + ").");
     }
 
-    public static string Resolve(string envName)
+    public static bool Exists(string envName)
     {
-        string saved = Read(envName);
-        if (!string.IsNullOrEmpty(saved)) return saved;
-        return string.IsNullOrWhiteSpace(envName) ? null : Environment.GetEnvironmentVariable(envName);
+        if (string.IsNullOrWhiteSpace(envName)) return false;
+        IntPtr ptr;
+        if (!CredRead(TargetName(envName), CredTypeGeneric, 0, out ptr))
+            return false;
+        try
+        {
+            var cred = (Credential)Marshal.PtrToStructure(ptr, typeof(Credential));
+            return cred.CredentialBlob != IntPtr.Zero && cred.CredentialBlobSize > 0;
+        }
+        finally
+        {
+            CredFree(ptr);
+        }
     }
 
     public static string Source(string envName)
     {
         if (string.IsNullOrWhiteSpace(envName)) return "none";
-        if (!string.IsNullOrEmpty(Read(envName))) return "credential";
+        if (Exists(envName)) return "credential";
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(envName))) return "env";
         return "none";
     }

@@ -63,6 +63,9 @@ async def record():
             if overflow:
                 return {"error": "Audio dropped. Try recording again."}
             audio.extend(block)
+    if not finished.is_set():
+        print('{"full":true}', flush=True)
+        finished.wait()
     if not submit or len(audio) < rate // 2:
         return {"error": "Hold a recording between 0.25 and 60 seconds. No audio sent."}
     try:

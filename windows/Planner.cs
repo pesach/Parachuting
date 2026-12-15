@@ -91,7 +91,11 @@ partial class Program
         try {
             var dir=Directory.CreateDirectory(Path.Combine(DataPath,"logs"));
             var path=Path.Combine(dir.FullName,"desktop.log");
-            if(File.Exists(path) && new FileInfo(path).Length>262144) return;
+            if(File.Exists(path) && new FileInfo(path).Length>262144) {
+                var rotated=path+".1";
+                if(File.Exists(rotated)) File.Delete(rotated);
+                File.Move(path,rotated);
+            }
             File.AppendAllText(path,DateTime.UtcNow.ToString("o")+" "+area+" "+category+Environment.NewLine);
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }

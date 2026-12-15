@@ -242,6 +242,20 @@ def plan_command(line, mode, space, width, height, w, h):
     return result
 
 
+import unicodedata
+
+
+def _safe_review_text(request: str) -> bool:
+    if not request or not request.strip() or len(request) > 2000:
+        return False
+    for ch in request:
+        if ch in "\r\n\t":
+            continue
+        if unicodedata.category(ch) in {"Cc", "Cf"}:
+            return False
+    return True
+
+
 def serve_mcp():
     from mcp.server.fastmcp.server import FastMCP, Settings
 
@@ -253,19 +267,22 @@ def serve_mcp():
     @server.tool()
     async def parachuting_run_task(request: str) -> str:
         """Open a local review window. A human chooses the target, starts and approves actions."""
-        if not request.strip() or len(request) > 2000 or lock.locked():
-            raise ValueError("Empty or long request, or review already active")
+        if not _safe_review_text(request) or lock.locked():
+            raise ValueError("Invalid, empty, or long request, or review already active")
         async with lock:
             exe = Path(sys.executable).parent.parent / "Parachuting.exe"
             env = os.environ.copy()
             # MCP clients commonly forward SYSTEMROOT alone. WPF needs WINDIR for fonts.
-            if not env.get("WINDIR"):
+            if not env.get("WINDIR") and env.get("SYSTEMROOT"):
                 env["WINDIR"] = env["SYSTEMROOT"]
             proc = await asyncio.create_subprocess_exec(
                 str(exe), "--review", env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL)
             try:
-                out, _ = await proc.communicate(request.encode("utf-8"))
+                try:
+                    out, _ = await asyncio.wait_for(proc.communicate(request.encode("utf-8")), timeout=900)
+                except asyncio.TimeoutError:
+                    return "Review timed out."
                 if proc.returncode:
                     return "Review window failed to run."
                 return out.decode("utf-8").strip() or "Review closed without a result."

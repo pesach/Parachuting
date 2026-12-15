@@ -73,8 +73,14 @@ public static class Desktop
         if (thread == 0 || pid == Self || !IsWindowVisible(h) || !IsWindowEnabled(h) ||
             IsIconic(h) || GetAncestor(h, 2) != h ||
             DwmGetWindowAttribute(h, 14, out cloak, 4) != 0 || cloak != 0) return null;
-        using (var process = Process.GetProcessById(pid))
-            return new Target { Pid=pid, Thread=thread, Started=process.StartTime.ToFileTimeUtc() };
+        try
+        {
+            using (var process = Process.GetProcessById(pid))
+                return new Target { Pid=pid, Thread=thread, Started=process.StartTime.ToFileTimeUtc() };
+        }
+        catch (System.ComponentModel.Win32Exception) { return null; }
+        catch (ArgumentException) { return null; }
+        catch (InvalidOperationException) { return null; }
     }
 
     static bool Same(Target a, Target b)
@@ -245,12 +251,12 @@ public static class Desktop
         }
     }
 
-    static Rect Current(IntPtr h, Target t, bool consume)
+    static Rect Current(IntPtr h, Target t, bool consume, bool checkAge=true)
     {
         Rect r;
         lock (Sync)
         {
-            Require(t.Captured && Stopwatch.GetTimestamp()-t.Stamp < 120L*Stopwatch.Frequency,
+            Require(t.Captured && (!checkAge || Stopwatch.GetTimestamp()-t.Stamp < 120L*Stopwatch.Frequency),
                 "Capture the selected window again before acting.");
             if (consume) t.Captured = false;
             r = t.Frame;
@@ -260,12 +266,12 @@ public static class Desktop
     }
 
     /// Rejects expired, consumed, moved or unavailable windows.
-    public static void Validate(long hwnd)
+    public static void Validate(long hwnd, bool checkAge=true)
     {
         using (new Pixels())
         {
             var h = new IntPtr(hwnd);
-            Current(h, Lookup(h), false);
+            Current(h, Lookup(h), false, checkAge);
         }
     }
 
@@ -356,32 +362,47 @@ public static class Desktop
 
     // Resolve only explicit, single-button requests. Never infer a click from
     // instructions in the window, or choose between two controls with the same label.
-    public static int[] NamedButton(long hwnd, string name)
+    public static int[] NamedButton(long hwnd, string name, System.Threading.CancellationToken token = default(System.Threading.CancellationToken))
     {
         using (new Pixels())
         {
             var h=new IntPtr(hwnd);
             var target=Lookup(h);
             var r=Current(h,target,false);
-            var root=AutomationElement.FromHandle(h);
-            var buttons=root.FindAll(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+            var queue=new Queue<AutomationElement>();
+            var walker=TreeWalker.ControlViewWalker;
+            queue.Enqueue(AutomationElement.FromHandle(h));
+            int budget=640;
             int[] found=null;
-            foreach(AutomationElement button in buttons)
+            bool truncated=false;
+            while(queue.Count>0)
             {
-                var info=button.Current;
-                if(info.IsOffscreen || info.IsPassword ||
-                   !String.Equals((info.Name ?? "").Trim(),name,StringComparison.OrdinalIgnoreCase)) continue;
-                Require(found==null,"Multiple buttons have that name. Specify the surrounding controls.");
-                Require(info.IsEnabled,"The requested button is disabled.");
-                var box=info.BoundingRectangle;
-                Require(!box.IsEmpty && box.Width>0 && box.Height>0,"Button has no visible bounds.");
-                int x=(int)Math.Floor(box.X+box.Width/2), y=(int)Math.Floor(box.Y+box.Height/2);
-                Require(x>=r.Left && y>=r.Top && x<r.Right && y<r.Bottom,"Button outside target window.");
-                found=new[]{x-r.Left,y-r.Top};
+                if(budget<=0) { truncated=true; break; }
+                token.ThrowIfCancellationRequested();
+                var parent=queue.Dequeue();
+                for(var e=walker.GetFirstChild(parent); e!=null; e=walker.GetNextSibling(e))
+                {
+                    if(budget<=0) { truncated=true; break; }
+                    token.ThrowIfCancellationRequested();
+                    --budget;
+                    var info=e.Current;
+                    if(info.IsOffscreen || info.IsPassword) continue;
+                    var kind=info.ControlType;
+                    if(kind!=ControlType.Edit) queue.Enqueue(e);
+                    if(kind!=ControlType.Button) continue;
+                    if(!String.Equals((info.Name ?? "").Trim(),name,StringComparison.OrdinalIgnoreCase)) continue;
+                    Require(found==null,"Multiple buttons have that name. Specify the surrounding controls.");
+                    Require(info.IsEnabled,"The requested button is disabled.");
+                    var box=info.BoundingRectangle;
+                    Require(!box.IsEmpty && box.Width>0 && box.Height>0,"Button has no visible bounds.");
+                    int x=(int)Math.Floor(box.X+box.Width/2), y=(int)Math.Floor(box.Y+box.Height/2);
+                    Require(x>=r.Left && y>=r.Top && x<r.Right && y<r.Bottom,"Button outside target window.");
+                    found=new[]{x-r.Left,y-r.Top};
+                }
+                if(truncated) break;
             }
             Check(h,target,r);
-            return found;
+            return truncated ? null : found;
         }
     }
 
@@ -558,8 +579,8 @@ public static class Desktop
     static void Send(IntPtr h, Target t, Rect r, System.Threading.CancellationToken token, Input[] events)
     {
         Check(h,t,r);
-        foreach (int vk in new int[] {1,2,4,16,17,18,91,92})
-            Require(GetAsyncKeyState(vk)>=0, "Release modifiers and mouse buttons before Drive.");
+        foreach (int vk in new int[] {1,2,4,13,16,17,18,0x59,91,92})
+            Require(GetAsyncKeyState(vk)>=0, "Release modifiers, approval keys and mouse buttons before Drive.");
         Require(GetForegroundWindow()==h, "The selected window lost focus.");
         token.ThrowIfCancellationRequested();
         Require(SendInput((uint)events.Length, events, Marshal.SizeOf(typeof(Input)))==events.Length,
@@ -634,7 +655,17 @@ public static class Desktop
             if (mode=="Background") return Background(h,t,r,op,p,text,amount,token);
 
             token.ThrowIfCancellationRequested();
-            if (GetForegroundWindow()!=h) Require(SetForegroundWindow(h), "Bring the selected window to the front.");
+            if (GetForegroundWindow()!=h)
+            {
+                Require(SetForegroundWindow(h), "Bring the selected window to the front.");
+                var wait=Stopwatch.StartNew();
+                while (GetForegroundWindow()!=h && wait.ElapsedMilliseconds<500)
+                {
+                    token.ThrowIfCancellationRequested();
+                    System.Threading.Thread.Sleep(25);
+                }
+                Require(GetForegroundWindow()==h, "Bring the selected window to the front.");
+            }
             if (pointer)
             {
                 Send(h,t,r,token,new [] {Move(h,p)});
@@ -651,7 +682,19 @@ public static class Desktop
             }
             else
             {
-                var focus = Focus(AutomationElement.FromHandle(h));
+                var root = AutomationElement.FromHandle(h);
+                AutomationElement focus = null;
+                var focusWait = Stopwatch.StartNew();
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try { focus = Focus(root); break; }
+                    catch (InvalidOperationException)
+                    {
+                        if (focusWait.ElapsedMilliseconds >= 500) throw;
+                        System.Threading.Thread.Sleep(25);
+                    }
+                }
                 Require(focus.Current.HasKeyboardFocus && !focus.Current.IsPassword, "Focus changed or protected.");
                 if (op=="key")
                 {

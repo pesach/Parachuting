@@ -247,6 +247,20 @@ partial class Program
             return op+"  "+text;
         }
     }
+    static bool SafeReviewText(string text)
+    {
+        if(String.IsNullOrWhiteSpace(text) || Encoding.UTF32.GetByteCount(text)>8000) return false;
+        for(int i=0;i<text.Length;i++) {
+            char c=text[i];
+            if(c=='\r' || c=='\n' || c=='\t') continue;
+            var cat=System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text,i);
+            if(cat==System.Globalization.UnicodeCategory.Control ||
+               cat==System.Globalization.UnicodeCategory.Format ||
+               cat==System.Globalization.UnicodeCategory.Surrogate) return false;
+            if(Char.IsSurrogatePair(text,i)) i++;
+        }
+        return true;
+    }
     // Console streams can block until EOF. Read on a worker and bound the UTF-8
     // payload to the MCP limit of 2,000 Unicode code points, including surrogate pairs.
     static string ReadReview()
@@ -262,7 +276,7 @@ partial class Program
                 }
                 if(total==bytes.Length) return null;
                 string text=new UTF8Encoding(false,true).GetString(bytes,0,total);
-                return String.IsNullOrWhiteSpace(text) || Encoding.UTF32.GetByteCount(text)>8000 || text.Contains("\0") ? null : text;
+                return SafeReviewText(text) ? text : null;
             }
         } catch(IOException) { return null; }
           catch(DecoderFallbackException) { return null; }
@@ -391,7 +405,7 @@ partial class Program
                 Step("Captured selected window");
                 int[] point=null;
                 if(buttonName!=null && history.Count==0)
-                    point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName),token);
+                    point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName,token),token);
                 Plan p;
                 if(point!=null) {
                     p=new Plan {op="click",x=point[0],y=point[1],text=""};
@@ -437,11 +451,11 @@ partial class Program
                 Label("Working","#F85A2A"); Status("Checking target before input…");
                 if(mode=="Drive") win.Topmost=false;
                 string result=await Task.Run(()=> {
-                    Desktop.Validate(hwnd);
+                    Desktop.Validate(hwnd,false);
                     if(!Desktop.Matches(jpeg,Desktop.Capture(hwnd),p.x,p.y,localized)) throw new InvalidOperationException("Window changed. Review a fresh request.");
                     token.ThrowIfCancellationRequested();
                     if(point!=null) {
-                        var again=Desktop.NamedButton(hwnd,buttonName);
+                        var again=Desktop.NamedButton(hwnd,buttonName,token);
                         if(again==null || again[0]!=p.x || again[1]!=p.y)
                             throw new InvalidOperationException("Button changed. Review a fresh request.");
                     }
@@ -484,6 +498,12 @@ partial class Program
         if(args.Length==2 && args[0]=="--window") Int64.TryParse(args[1],out initialWindow);
         bool locked=args.Length==1 && args[0]=="--review-preview";
         var ui=new Program(locked || (args.Length==1 && args[0]=="--review"),initialWindow);
+        app.DispatcherUnhandledException+=(s,e)=>{
+            Diagnostic("crash",e.Exception.GetType().Name);
+            try { ui.Cancel(); ui.Status("Unexpected error ("+e.Exception.GetType().Name+"). Task stopped."); }
+            catch(Exception) {}
+            e.Handled=true;
+        };
         if(locked) ui.Get<UniformGridAlias>("Modes").IsEnabled=false;
         if(args.Length==2 && (args[0]=="--export-panel" || args[0]=="--export-dark")) {
             ui.exportOnly=true;

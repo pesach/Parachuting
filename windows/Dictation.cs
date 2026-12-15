@@ -18,6 +18,7 @@ partial class Program
     public class AudioReply {
         public Microphone[] devices {get;set;}
         public bool ready {get;set;}
+        public bool full {get;set;}
         public string text {get;set;}
         public string error {get;set;}
     }
@@ -98,6 +99,10 @@ partial class Program
                         record.IsEnabled=true;
                         Label("Recording","#F85A2A");
                         Status("Recording for up to 60 seconds. Stop discards unsent audio.");
+                        continue;
+                    } else if(reply.full) {
+                        Label("Recorded","#E69C0A");
+                        Status("60-second limit reached. Choose Send audio to OpenAI or Stop.");
                         continue;
                     } else if(!String.IsNullOrWhiteSpace(reply.text)) {
                         Request.Text=reply.text;

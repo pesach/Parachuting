@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -10,6 +11,10 @@ using Microsoft.Win32;
 internal static class Uninstall
 {
     private const string Registration = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Parachuting";
+    private const int MoveFileDelayUntilReboot = 4;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileEx(string existingFileName, string newFileName, int flags);
 
     private static string Digest(string file)
     {
@@ -80,8 +85,9 @@ internal static class Uninstall
                 return 0;
             }
             if (args.Length != 1 || args[0] != "/remove" || Digest(self) != Digest(remover)) return 1;
+            MoveFileEx(self, null, MoveFileDelayUntilReboot);
             if (MessageBox.Show("Close Parachuting, then choose OK to remove this installation.\n\n" + root +
-                "\n\nChanged files, settings and previous versions will stay on this computer.",
+                "\n\nChanged files, settings, saved API keys and previous versions will stay unless you remove them next.",
                 "Uninstall Parachuting", MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.OK) return 2;
 
@@ -112,6 +118,15 @@ internal static class Uninstall
             File.Delete(remover);
             Registry.CurrentUser.DeleteSubKey(Registration, false);
             if (Directory.GetFileSystemEntries(root).Length == 0) Directory.Delete(root);
+            string[] keyNames = { "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY" };
+            bool hasKeys = false;
+            foreach (var name in keyNames) if (Credentials.Exists(name)) { hasKeys = true; break; }
+            if (hasKeys && MessageBox.Show("Also remove API keys saved by Parachuting in Windows Credential Manager?",
+                "Uninstall Parachuting", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+            {
+                foreach (var name in keyNames) Credentials.Delete(name);
+            }
             return 0;
         }
         catch (Exception ex)
