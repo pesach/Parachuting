@@ -11,7 +11,21 @@ try {
         $box = $panel.FindName($name)
         if (!$box -or !$box.ApplyTemplate()) { throw ('Missing dropdown template for ' + $name) }
         $popup = $box.Template.FindName('PART_Popup',$box)
+        $toggle = $box.Template.FindName('Toggle',$box)
+        [void]$toggle.ApplyTemplate()
+        $edge = $toggle.Template.FindName('B',$toggle)
+        if ($edge.CornerRadius.TopLeft -ne $popup.Child.CornerRadius.TopLeft) { throw ('Field and popup corners differ on ' + $name) }
         if ($popup.Child.CornerRadius.TopLeft -lt 7) { throw ('Square list on ' + $name) }
+    }
+    foreach ($name in 'Remote','Dark','Shortcut','Hands') {
+        $box = $panel.FindName($name)
+        [void]$box.ApplyTemplate()
+        $edge = $box.Template.FindName('CheckEdge',$box)
+        if ($edge.CornerRadius.TopLeft -lt 4) { throw ('Square checkbox on ' + $name) }
+        $box.IsChecked = $true
+        if (!$box.Template.FindName('Tick',$box) -or $box.Template.FindName('Tick',$box).Visibility -ne 'Visible') { throw ('Missing check on ' + $name) }
+        $box.IsChecked = $false
+        if ($box.Template.FindName('Tick',$box).Visibility -ne 'Collapsed') { throw ('Stale check on ' + $name) }
     }
     $mode = $panel.FindName('Modes')
     if ($mode.Children.Count -ne 3) { throw 'Mode selection missing' }

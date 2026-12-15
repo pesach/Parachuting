@@ -30,7 +30,47 @@
    <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Padding" Value="5,5"/><Setter Property="VerticalContentAlignment" Value="Center"/>
   </Style>
+  <CornerRadius x:Key="FieldCorners">10</CornerRadius>
+  <Style x:Key="SettingsField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+   <Setter Property="Padding" Value="9,5"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+    <Border Name="Field" CornerRadius="{StaticResource FieldCorners}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" Background="{TemplateBinding Background}">
+     <ScrollViewer Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <DockPanel Background="Transparent" MinHeight="22">
+     <Border Name="CheckEdge" Width="16" Height="16" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource Muted}" Background="{DynamicResource Tile}" VerticalAlignment="Center">
+      <Path Name="Tick" Visibility="Collapsed" Data="M 1,4 L 4,7 L 10,1" Stroke="{DynamicResource Surface}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <ContentPresenter Name="Caption" Margin="6,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+    </DockPanel>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="CheckEdge" Property="Background" Value="{DynamicResource Ink}"/>
+      <Setter TargetName="CheckEdge" Property="BorderBrush" Value="{DynamicResource Ink}"/>
+      <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+     </Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CheckEdge" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True">
+      <Setter TargetName="CheckEdge" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+      <Setter TargetName="Caption" Property="TextElement.Foreground" Value="{DynamicResource Accent}"/>
+     </Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".52"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="ComboBoxItem">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
     <Border Name="Row" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" Padding="7,5">
@@ -49,25 +89,34 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ComboBox">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+   <Setter Property="MinHeight" Value="32"/>
+   <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Padding" Value="8,5"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
     <Grid>
-     <ToggleButton Name="Toggle" Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+     <ToggleButton Name="Toggle" BorderBrush="{TemplateBinding BorderBrush}" Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-       <Border Name="B" CornerRadius="7" Background="{DynamicResource Tile}" BorderThickness="1" BorderBrush="{DynamicResource Rule}">
-        <TextBlock Text="⌄" Foreground="{DynamicResource Muted}" Margin="0,0,8,4" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+       <Border Name="B" CornerRadius="{StaticResource FieldCorners}" Background="{DynamicResource Tile}" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+        <Path Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" StrokeLineJoin="Round" Margin="0,0,11,0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
        </Border>
-       <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></ToggleButton.Template>
      </ToggleButton>
      <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" Margin="10,5,23,5"/>
      <Popup Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
-      <Border MinWidth="{Binding ActualWidth,ElementName=Toggle}" MaxWidth="460" MaxHeight="270" CornerRadius="10" Padding="4" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+      <Border MinWidth="{Binding ActualWidth,ElementName=Toggle}" MaxWidth="460" MaxHeight="270" CornerRadius="{StaticResource FieldCorners}" Padding="4" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer>
       </Border>
      </Popup>
     </Grid>
    </ControlTemplate></Setter.Value></Setter>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    <Trigger Property="IsDropDownOpen" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".52"/></Trigger>
+   </Style.Triggers>
   </Style>
  </Window.Resources>
  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="16" Padding="0,4,0,12">
@@ -109,7 +158,7 @@
       <DockPanel>
        <Button Name="Refresh" DockPanel.Dock="Right" Content="↻" FontSize="17" ToolTip="Refresh windows" AutomationProperties.Name="Refresh windows" Margin="6,0,0,0" Padding="6,1"/>
        <Grid>
-        <ComboBox Name="Target" AutomationProperties.Name="Target window" SelectedValuePath="Key" TextSearch.TextPath="Value">
+        <ComboBox Name="Target" ToolTip="{Binding SelectedItem.Value,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Target window" SelectedValuePath="Key" TextSearch.TextPath="Value">
          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/></DataTemplate></ComboBox.ItemTemplate>
         </ComboBox>
         <TextBlock Name="Pick" Text="Choose a window" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Muted}"/>
@@ -117,12 +166,14 @@
       </DockPanel>
       <StackPanel Name="Options" Visibility="Collapsed" Margin="0,12,0,0">
        <TextBlock Text="Provider and vision model" FontWeight="SemiBold" Margin="0,0,0,6"/>
-       <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
+       <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" Style="{StaticResource SettingsField}" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
        <StackPanel Name="LocalServer" Visibility="Collapsed" Margin="0,6,0,0">
         <CheckBox Name="Remote" Content="Use a custom HTTPS server" Foreground="{DynamicResource Ink}"/>
-        <TextBox Name="Endpoint" Visibility="Collapsed" MaxLength="256" AutomationProperties.Name="HTTPS server address ending in /v1"/>
+        <TextBox Name="Endpoint" Style="{StaticResource SettingsField}" Visibility="Collapsed" MaxLength="256" AutomationProperties.Name="HTTPS server address ending in /v1"/>
         <Button Name="Discover" Content="Find loaded models" Margin="0,4" Background="{DynamicResource Tile}"/>
-        <ComboBox Name="Models" Visibility="Collapsed" AutomationProperties.Name="Discovered models"/>
+        <ComboBox Name="Models" Visibility="Collapsed" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Discovered models">
+         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
        </StackPanel>
        <DockPanel Margin="0,8,0,0">
         <TextBlock Text="Maximum approved steps" VerticalAlignment="Center"/>
@@ -136,7 +187,9 @@
        <Button Name="Wave" Content="Open a WAV recording" Background="{DynamicResource Tile}" Margin="0,4"/>
        <Button Name="Devices" Content="Choose a mic for OpenAI dictation" Background="{DynamicResource Tile}" Margin="0,4"/>
        <StackPanel Name="Dictation" Visibility="Collapsed">
-        <ComboBox Name="Device" DisplayMemberPath="name" AutomationProperties.Name="Microphone for OpenAI dictation"/>
+        <ComboBox Name="Device" TextSearch.TextPath="name" ToolTip="{Binding SelectedItem.name,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Microphone for OpenAI dictation">
+         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding name}"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
         <TextBlock Text="Requires an OpenAI API key. Send up to 60 seconds of audio for transcription. Charges may apply." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,4"/>
         <Button Name="Record" Content="Start recording" Background="{DynamicResource Tile}"/>
        </StackPanel>
