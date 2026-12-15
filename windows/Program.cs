@@ -27,7 +27,7 @@ class Program
     readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
     readonly bool review;
     string mode, stopKey;
-    bool folded, closing, hotkey;
+    bool folded, closing, hotkey, loadingReview;
     CancellationTokenSource active;
     TaskCompletionSource<bool> approval;
     T Get<T>(string name) where T:class { return (T)win.FindName(name); }
@@ -68,6 +68,7 @@ class Program
     }
     void Cancel()
     {
+        if(loadingReview && !closing) { win.Close(); return; }
         if(active!=null) active.Cancel();
         if(approval!=null) approval.TrySetResult(false);
         Hands.IsChecked=false;
@@ -119,7 +120,9 @@ class Program
         Hands.Checked+=delegate { voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
         win.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape) Cancel();};
-        win.Loaded+=delegate {
+        loadingReview=review;
+        if(review) Busy(true);
+        win.Loaded+=async delegate {
             var h=new WindowInteropHelper(win).Handle;
             HwndSource.FromHwnd(h).AddHook(Hook);
             int error=0;
@@ -135,7 +138,16 @@ class Program
             if(review) {
                 win.Title="Parachuting • MCP review • "+stopKey;
 
-                Request.Text=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8).ReadToEnd();
+                Status("Waiting for the MCP request…");
+                var read=Task.Run(()=>ReadReview());
+                if(await Task.WhenAny(read,Task.Delay(TimeSpan.FromSeconds(15)))!=read || read.IsFaulted || read.Result==null) {
+                    if(!closing) win.Close();
+                    return;
+                }
+                if(closing) return;
+                Request.Text=read.Result;
+                loadingReview=false;
+                Busy(false);
                 Status("External MCP request. Review it, select a window, then Run. Only a status is returned.");
             }
         };
@@ -147,7 +159,7 @@ class Program
         tray.ContextMenuStrip.Items.Add("Stop",null,delegate { Cancel(); });
         tray.ContextMenuStrip.Items.Add("Exit",null,delegate { win.Close(); });
         tray.Visible=true;
-        win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized) {Cancel(); win.Hide();} };
+        win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized) {Cancel(); if(!closing) win.Hide();} };
         win.Closing+=delegate {
             closing=true; Cancel(); voice.Dispose();
             if(hotkey) UnregisterHotKey(new WindowInteropHelper(win).Handle,1);
@@ -172,6 +184,26 @@ class Program
             return op+"  "+text;
         }
     }
+    // Console streams can block until EOF. Read on a worker and bound the UTF-8
+    // payload to the MCP limit of 2,000 Unicode code points, including surrogate pairs.
+    static string ReadReview()
+    {
+        try {
+            using(var input=Console.OpenStandardInput()) {
+                var bytes=new byte[8001];
+                int total=0;
+                while(total<bytes.Length) {
+                    int count=input.Read(bytes,total,bytes.Length-total);
+                    if(count==0) break;
+                    total+=count;
+                }
+                if(total==bytes.Length) return null;
+                string text=new UTF8Encoding(false,true).GetString(bytes,0,total);
+                return String.IsNullOrWhiteSpace(text) || Encoding.UTF32.GetByteCount(text)>8000 || text.Contains("\0") ? null : text;
+            }
+        } catch(IOException) { return null; }
+          catch(DecoderFallbackException) { return null; }
+    }
     static async Task<Plan> Think(object data,CancellationToken token)
     {
         var json=new JavaScriptSerializer {MaxJsonLength=64000000};
@@ -183,11 +215,15 @@ class Program
             };
             token.ThrowIfCancellationRequested();
             proc.Start();
-            using(token.Register(delegate {try { if(!proc.HasExited) proc.Kill(); } catch(InvalidOperationException) {} })) {
+            using(token.Register(delegate {try { if(!proc.HasExited) proc.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} })) {
                 var output=proc.StandardOutput.ReadToEndAsync();
                 var errors=proc.StandardError.ReadToEndAsync();
-                using(var input=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false)))
-                    await input.WriteAsync(json.Serialize(data));
+                // Process owns the writer. Write UTF-8 directly, then close its writer once for EOF.
+                using(var input=proc.StandardInput) {
+                    var bytes=Encoding.UTF8.GetBytes(json.Serialize(data));
+                    token.ThrowIfCancellationRequested();
+                    await input.BaseStream.WriteAsync(bytes,0,bytes.Length,token);
+                }
                 var result=await output;
                 await errors;
                 token.ThrowIfCancellationRequested();
@@ -245,7 +281,7 @@ class Program
     }
     async void Run()
     {
-        if(active!=null || closing) return;
+        if(active!=null || closing || loadingReview) return;
         if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
             Expand(true);Status("Select a window and enter or speak a request."); return;
         }
