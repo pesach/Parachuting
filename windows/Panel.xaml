@@ -30,6 +30,24 @@
    <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Padding" Value="5,5"/><Setter Property="VerticalContentAlignment" Value="Center"/>
   </Style>
+  <Style TargetType="ComboBoxItem">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+    <Border Name="Row" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" Padding="7,5">
+     <ContentPresenter VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsSelected" Value="True">
+      <Setter TargetName="Row" Property="Background" Value="{DynamicResource Tile}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+     </Trigger>
+     <Trigger Property="IsHighlighted" Value="True">
+      <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+     </Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Row" Property="Opacity" Value=".52"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="ComboBox">
    <Setter Property="Padding" Value="8,5"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
@@ -44,8 +62,8 @@
      </ToggleButton>
      <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" Margin="10,5,23,5"/>
      <Popup Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
-      <Border MinWidth="{Binding ActualWidth,ElementName=Toggle}" MaxWidth="460" MaxHeight="270" Background="White" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
-       <ScrollViewer><ItemsPresenter TextElement.Foreground="Black"/></ScrollViewer>
+      <Border MinWidth="{Binding ActualWidth,ElementName=Toggle}" MaxWidth="460" MaxHeight="270" CornerRadius="10" Padding="4" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer>
       </Border>
      </Popup>
     </Grid>

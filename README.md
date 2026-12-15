@@ -3,7 +3,7 @@
 <h1 align="center">Parachuting for Windows</h1>
 <p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Use your voice and screen with Codex CLI or a supported local or cloud vision model.</p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.3">Windows preview</a> ·
+  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.4">Windows preview</a> ·
   <a href="#first-flight">First flight</a> ·
   <a href="#choose-your-model">Models</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
@@ -28,7 +28,7 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 
 ## First flight
 
-1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.3/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.3/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
+1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.4/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.4/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
 2. Use Windows x64 with .NET Framework 4.8. The package includes Python. You'll need a vision model separately.
 3. Install [Codex CLI](https://developers.openai.com/codex/cli/) and run `codex login`. Check `codex login status` before opening Parachuting. Keep **Codex CLI · default** selected for your first request.
 4. Open a window without sensitive content. Click **↻**, select it, stay in **Preview**, and ask **“What controls can you see?”** Press **Run**.

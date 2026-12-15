@@ -128,7 +128,13 @@ partial class Program
         talk.LostKeyboardFocus+=delegate {voice.Release();};
         Hands.Checked+=delegate { voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
-        win.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape) Cancel();};
+        win.PreviewKeyDown+=(s,e)=>{
+            if(e.Key!=Key.Escape) return;
+            // An idle dropdown handles Escape itself, restoring the previous selection.
+            if(active==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
+               (providers.IsDropDownOpen || Get<ComboBox>("Target").IsDropDownOpen)) return;
+            Cancel();
+        };
         loadingReview=review;
         if(review) Busy(true);
         win.Loaded+=async delegate {
