@@ -3,7 +3,7 @@
 <h1 align="center">Parachuting for Windows</h1>
 <p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Use your voice and screen with Codex CLI or a supported local or cloud vision model.</p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.4">Windows preview</a> ·
+  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.5">Windows preview</a> ·
   <a href="#first-flight">First flight</a> ·
   <a href="#choose-your-model">Models</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
@@ -28,7 +28,7 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 
 ## First flight
 
-1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.4/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.4/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
+1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.5/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.5/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned. [Upgrade and uninstall instructions](windows/PACKAGING.md) explain how setup preserves your previous installation.
 2. Use Windows x64 with .NET Framework 4.8. The package includes Python. You'll need a vision model separately.
 3. Install [Codex CLI](https://developers.openai.com/codex/cli/) and run `codex login`. Check `codex login status` before opening Parachuting. Keep **Codex CLI · default** selected for your first request.
 4. Open a window without sensitive content. Click **↻**, select it, stay in **Preview**, and ask **“What controls can you see?”** Press **Run**.
@@ -39,6 +39,8 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 Open **⚙** to switch to dark mode, enable **Ctrl+Space** for push-to-talk or transcribe a WAV recording. [Compare Windows features with Freefall](WINDOWS-PARITY.md).
 
 <p align="center"><img width="340" src="assets/desktop-dark.png" alt="Parachuting in dark mode with Preview selected"></p>
+
+**Optional OpenAI dictation** uses a separate OpenAI API key and may incur charges. Choose a microphone in settings, start recording, then choose **Send audio to OpenAI** within 60 seconds. Stop discards unsent audio. Review the transcript before running it. The main microphone button still uses Windows speech.
 
 ## What happens after you speak?
 
@@ -57,7 +59,7 @@ flowchart LR
   I --> B
 ```
 
-Each task has a four-minute cancellation timer and a limit of eight approved actions. Windows calls already in progress can take longer to return. Check the app itself before relying on a model's answer.
+Each step has a four-minute timeout. Take as long as you need to review sharing and action prompts. The default limit is eight approved actions. Choose 1, 4, 8, 12 or 16 in settings. Press **Ctrl+Enter** in the request box to run. During review, focus **Approve once** and press **Enter** or **Y**. Windows calls already in progress can take longer to return. Check the app itself before relying on a model's answer.
 
 ## Choose your model
 
@@ -72,14 +74,28 @@ Each task has a four-minute cancellation timer and a limit of eight approved act
 
 Codex CLI runs a separate, ephemeral, read-only request with the selected image. It uses your CLI sign-in and skips your personal CLI configuration. The app asks before sharing data with Codex. Only approve a window you are comfortable sending. For a request like **“Click the Select button”**, a unique accessible match can go straight to local review.
 
-For the other cloud providers, set credentials in the environment before launching. Keep keys out of the request and model fields. The app asks before sharing captures, control labels, requests and action history with a cloud provider. Local options use localhost. Check that your local service actually runs the model on-device.
+For the other cloud providers, set credentials in the environment before launching. Keep keys out of the request and model fields. The app asks before sharing captures, control labels, requests and action history with a cloud provider. LM Studio uses localhost by default. Use **Find loaded models** or enter an ID. A custom HTTPS server must end in `/v1`. This option sends no provider key and asks before sharing a capture. Verify where the server processes your data.
+
+The desktop remembers your provider, model, mode, theme and step limit when you close it. Check the mode before running a new task. Custom server addresses, microphone choices and hotkeys are session-only. Settings and limited diagnostic messages are stored in `%LOCALAPPDATA%\Parachuting`.
 
 ## Know the boundaries
 
 - The selected window is the capture boundary. Any visible private information in it can reach the model, including in Preview. Avoid passwords, terminals, account changes and sensitive transactions.
-- Background supports compatible buttons, checkboxes, tabs, list selections, vertical scrolling and replacing an entire writable edit field. Drive supports single left clicks, vertical scrolling, Unicode typing and navigation keys, Ctrl+A and Ctrl or Shift with Left, Right, Home or End. There is no automatic switch to Drive.
+- Background supports compatible buttons, checkboxes, tabs, list selection, expanding and collapsing controls, scrolling on either axis and replacing an entire writable edit field.
+- Drive adds right-clicks, double-clicks, pointer movement, straight drags, Unicode typing and selected keyboard shortcuts. These include Ctrl+A, Shift+Tab and Ctrl or Shift with Left, Right, Home or End. There is no automatic switch to Drive.
 - A moved, changed, minimized, protected or blank window can stop an action. Animation and blinking carets can trigger the change check. Stop cannot undo input already sent.
 - This is an early Windows adaptation. Continuous realtime audio/video, drag gestures, the full upstream MCP toolset and macOS menu-bar UI are outside this preview.
+
+## Windows command line
+
+From the extracted folder, run these commands in PowerShell.
+
+```powershell
+& '.\runtime\python.exe' -I -B -m freefall.cli doctor
+& '.\runtime\python.exe' -I -B -m freefall.cli run --text 'Which option is selected?'
+```
+
+The second command opens a local review locked to Preview. Add `--live` to allow choosing a live mode in the panel. You still choose the target and approve each action.
 
 ## Connect an MCP client
 
@@ -103,7 +119,7 @@ py -3.13 -m venv .venv
 & '.\windows\build.ps1'
 ```
 
-The build checks the embedded Python download against a pinned SHA-256 digest and writes a timestamped directory under `dist`. The inherited Python suite covers the engine. Native microphone, desktop input and provider compatibility require separate Windows checks.
+The build checks the embedded Python download against a pinned SHA-256 digest and writes a timestamped directory under `dist`. The Python suite covers the engine and Windows planner. Run [the desktop checks](tests/windows-desktop.ps1) in Windows PowerShell 5.1 with `-App` pointing at the extracted folder. Adding `-CheckCodex` sends the published light panel image to your signed-in CLI for two live requests. Native microphone, desktop input and provider compatibility require separate Windows checks.
 
 ## Credits
 

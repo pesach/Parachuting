@@ -1,0 +1,93 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+partial class Program
+{
+    // One worker per request, never shared across targets or permission prompts.
+    sealed class Planner : IDisposable
+    {
+        readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=64000000};
+        readonly Process proc=new Process();
+        string folder;
+        bool started;
+        CancellationTokenRegistration registration;
+        void Stop()
+        {
+            try { if(started && !proc.HasExited) proc.Kill(); }
+            catch(InvalidOperationException) {}
+            catch(System.ComponentModel.Win32Exception) {}
+        }
+        public async Task<Plan> Think(object data,CancellationToken token,bool codex)
+        {
+            token.ThrowIfCancellationRequested();
+            if(!started) {
+                var path=Path.Combine(Path.GetDirectoryName(typeof(Planner).Assembly.Location),@"runtime\python.exe");
+                proc.StartInfo=new ProcessStartInfo(path,"-I -B -X utf8 -m freefall.windows worker") {
+                    CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,
+                    RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
+                };
+                proc.StartInfo.EnvironmentVariables.Remove("PARACHUTING_TURN");
+                if(codex) {
+                    folder=Path.Combine(Path.GetTempPath(),"Parachuting-"+Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(folder);
+                    proc.StartInfo.EnvironmentVariables["PARACHUTING_TURN"]=folder;
+                }
+                proc.Start();
+                started=true;
+                registration=token.Register(Stop);
+                // Drain without retaining provider output, which may contain private material.
+                proc.BeginErrorReadLine();
+            }
+            var bytes=Encoding.UTF8.GetBytes(json.Serialize(data)+"\n");
+            var input=proc.StandardInput.BaseStream;
+            await input.WriteAsync(bytes,0,bytes.Length,token);
+            await input.FlushAsync(token);
+            var result=await proc.StandardOutput.ReadLineAsync();
+            token.ThrowIfCancellationRequested();
+            if(result==null) throw new InvalidOperationException("Planner exited early. Check the bundled runtime.");
+            var plan=json.Deserialize<Plan>(result);
+            if(plan!=null && plan.error!=null) Diagnostic("planner",plan.error);
+            return plan;
+        }
+        public void Dispose()
+        {
+            registration.Dispose();
+            try {
+                if(started && !proc.HasExited) {
+                    proc.StandardInput.Close();
+                    if(!proc.WaitForExit(1500)) Stop();
+                }
+            } catch(IOException) {Stop();}
+            finally {
+                proc.Dispose();
+                if(folder!=null) {
+                    try {
+                        foreach(string file in new[]{"frame.jpg","schema.json","answer.json"})
+                            File.Delete(Path.Combine(folder,file));
+                        Directory.Delete(folder);
+                    } catch(IOException) {Diagnostic("cleanup","Temporary file in use.");}
+                    catch(UnauthorizedAccessException) {Diagnostic("cleanup","Temporary file access denied.");}
+                }
+            }
+        }
+    }
+
+    static string DataPath {
+        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Parachuting"); }
+    }
+    // Only fixed worker messages or exception class names. Never log requests or stderr.
+    static void Diagnostic(string area,string category)
+    {
+        try {
+            var dir=Directory.CreateDirectory(Path.Combine(DataPath,"logs"));
+            var path=Path.Combine(dir.FullName,"desktop.log");
+            if(File.Exists(path) && new FileInfo(path).Length>262144) return;
+            File.AppendAllText(path,DateTime.UtcNow.ToString("o")+" "+area+" "+category+Environment.NewLine);
+        } catch(IOException) {} catch(UnauthorizedAccessException) {}
+    }
+}

@@ -66,7 +66,7 @@ partial class Program
             shortcutHeld=false; voice.Release();
         }
         // Poll only Escape during a task. Never collect a keyboard history.
-        if(active==null && !voice.Listening && !voice.Transcribing) { escapeDown=false;lastEscape=TimeSpan.Zero;return; }
+        if(recording==null && active==null && !voice.Listening && !voice.Transcribing) { escapeDown=false;lastEscape=TimeSpan.Zero;return; }
         bool down=GetAsyncKeyState(27)<0;
         if(down && !escapeDown) {
             var now=TimeSpan.FromTicks((long)(Stopwatch.GetTimestamp()*(10000000.0/Stopwatch.Frequency)));

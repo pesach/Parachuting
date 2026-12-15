@@ -118,12 +118,28 @@
       <StackPanel Name="Options" Visibility="Collapsed" Margin="0,12,0,0">
        <TextBlock Text="Provider and vision model" FontWeight="SemiBold" Margin="0,0,0,6"/>
        <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
+       <StackPanel Name="LocalServer" Visibility="Collapsed" Margin="0,6,0,0">
+        <CheckBox Name="Remote" Content="Use a custom HTTPS server" Foreground="{DynamicResource Ink}"/>
+        <TextBox Name="Endpoint" Visibility="Collapsed" MaxLength="256" AutomationProperties.Name="HTTPS server address ending in /v1"/>
+        <Button Name="Discover" Content="Find loaded models" Margin="0,4" Background="{DynamicResource Tile}"/>
+        <ComboBox Name="Models" Visibility="Collapsed" AutomationProperties.Name="Discovered models"/>
+       </StackPanel>
+       <DockPanel Margin="0,8,0,0">
+        <TextBlock Text="Maximum approved steps" VerticalAlignment="Center"/>
+        <ComboBox Name="Limit" Width="70" HorizontalAlignment="Right" AutomationProperties.Name="Maximum approved steps"/>
+       </DockPanel>
        <WrapPanel Margin="0,10,0,2">
         <CheckBox Name="Dark" Content="Dark mode" Foreground="{DynamicResource Ink}" Margin="0,0,18,0"/>
         <CheckBox Name="Shortcut" Content="Ctrl+Space to talk" Foreground="{DynamicResource Ink}"/>
        </WrapPanel>
        <TextBlock Name="Keys" Foreground="{DynamicResource Muted}" Margin="0,6" TextWrapping="Wrap" FontSize="12"/>
        <Button Name="Wave" Content="Open a WAV recording" Background="{DynamicResource Tile}" Margin="0,4"/>
+       <Button Name="Devices" Content="Choose a mic for OpenAI dictation" Background="{DynamicResource Tile}" Margin="0,4"/>
+       <StackPanel Name="Dictation" Visibility="Collapsed">
+        <ComboBox Name="Device" DisplayMemberPath="name" AutomationProperties.Name="Microphone for OpenAI dictation"/>
+        <TextBlock Text="Requires an OpenAI API key. Send up to 60 seconds of audio for transcription. Charges may apply." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,4"/>
+        <Button Name="Record" Content="Start recording" Background="{DynamicResource Tile}"/>
+       </StackPanel>
        <Button Name="Hide" Content="Minimize to tray" Background="{DynamicResource Tile}" Margin="0,4"/>
       </StackPanel>
      </StackPanel>

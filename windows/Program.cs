@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -47,8 +46,19 @@ partial class Program
     void Refresh()
     {
         try {
-            Target.ItemsSource=Desktop.Windows();
+            object selected=Target.SelectedValue, identity=null;
+            if(selected!=null) {
+                try { identity=Desktop.Identity((long)selected); }
+                catch(InvalidOperationException) {}
+            }
+            var windows=Desktop.Windows();
+            Target.ItemsSource=windows;
             Target.SelectedIndex=-1;
+            if(identity!=null && windows.ContainsKey((long)selected) &&
+                Object.ReferenceEquals(identity,Desktop.Identity((long)selected))) {
+                Target.SelectedValue=selected;
+                return;
+            }
             Status(Target.Items.Count==0?"No eligible windows. Open an app and refresh.":"Choose a window to get started.");
         } catch { Status("Could not list windows. Try Refresh."); }
     }
@@ -71,6 +81,7 @@ partial class Program
     void Cancel()
     {
         if(loadingReview && !closing) { win.Close(); return; }
+        StopRecording();
         if(active!=null) active.Cancel();
         shortcutHeld=false;
         if(approval!=null) approval.TrySetResult(false);
@@ -110,9 +121,12 @@ partial class Program
         };
         providers.SelectedIndex=0;
         foreach(Button b in Get<UniformGridAlias>("Modes").Children)
-            b.Click+=delegate { Mode((string)b.Content); };
+            b.Click+=delegate { preferencesChanged=true; Mode((string)b.Content); };
         Mode("Preview");
         BindPanel();
+        BindPreferences();
+        Btn("Devices").Click+=delegate {Dictate(true);};
+        Btn("Record").Click+=delegate {Dictate(false);};
         Btn("Refresh").Click+=delegate { Refresh(); };
         Btn("Clear").Click+=delegate { Request.Clear(); Request.Focus(); };
         Btn("Fold").Click+=delegate { Expand(folded); };
@@ -129,15 +143,22 @@ partial class Program
         Hands.Checked+=delegate { voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
         win.PreviewKeyDown+=(s,e)=>{
+            if(approval!=null && Btn("Allow").IsKeyboardFocused && (e.Key==Key.Y || e.Key==Key.Enter)) {
+                e.Handled=true;
+                if(!e.IsRepeat && Keyboard.Modifiers==ModifierKeys.None) approval.TrySetResult(true);
+                return;
+            }
             if(e.Key!=Key.Escape) return;
             // An idle dropdown handles Escape itself, restoring the previous selection.
-            if(active==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
-               (providers.IsDropDownOpen || Get<ComboBox>("Target").IsDropDownOpen)) return;
+            if(active==null && recording==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
+               (providers.IsDropDownOpen || Target.IsDropDownOpen || Get<ComboBox>("Limit").IsDropDownOpen ||
+                Get<ComboBox>("Models").IsDropDownOpen || Get<ComboBox>("Device").IsDropDownOpen)) return;
             Cancel();
         };
         loadingReview=review;
         if(review) Busy(true);
         win.Loaded+=async delegate {
+            if(!exportOnly) LoadPreferences();
             var h=new WindowInteropHelper(win).Handle;
             HwndSource.FromHwnd(h).AddHook(Hook);
             int error=0;
@@ -156,9 +177,9 @@ partial class Program
             }
             if(!hotkey) Status("Global stop unavailable ("+error+"). Use Stop or Esc here.");
             if(review) {
-                win.Title="Parachuting • MCP review • "+stopKey;
+                win.Title="Parachuting • Request review • "+stopKey;
 
-                Status("Waiting for the MCP request…");
+                Status("Waiting for the request…");
                 var read=Task.Run(()=>ReadReview());
                 if(await Task.WhenAny(read,Task.Delay(TimeSpan.FromSeconds(15)))!=read || read.IsFaulted || read.Result==null) {
                     if(!closing) win.Close();
@@ -168,10 +189,10 @@ partial class Program
                 Request.Text=read.Result;
                 loadingReview=false;
                 Busy(false);
-                Status("External MCP request. Review it, select a window, then Run. Only a status is returned.");
+                Status("External request. Review it, select a window, then Run. Only a status is returned.");
             }
         };
-        tray.Icon=System.Drawing.SystemIcons.Application;
+        tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) ?? System.Drawing.SystemIcons.Application;
         tray.Text="Parachuting";
         tray.DoubleClick+=delegate { Show(); };
         tray.ContextMenuStrip=new Forms.ContextMenuStrip();
@@ -181,7 +202,7 @@ partial class Program
         tray.Visible=true;
         win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized) {Cancel(); if(!closing) win.Hide();} };
         win.Closing+=delegate {
-            closing=true; pulse.Stop(); Cancel(); voice.Dispose();
+            closing=true; SavePreferences(); pulse.Stop(); Cancel(); voice.Dispose();
             if(shortcutRegistered) UnregisterHotKey(new WindowInteropHelper(win).Handle,2);
             if(hotkey) UnregisterHotKey(new WindowInteropHelper(win).Handle,1);
             tray.Dispose();
@@ -192,7 +213,7 @@ partial class Program
         if(msg==0x312 && w.ToInt32()==1) {Cancel();handled=true;}
         if(msg==0x312 && w.ToInt32()==2 && shortcutRegistered) {
             handled=true;
-            if(!closing && !loadingReview && active==null && !voice.Listening && !voice.Transcribing) {
+            if(recording==null && !closing && !loadingReview && active==null && !voice.Listening && !voice.Transcribing) {
                 if(Target.SelectedIndex<0) {Show();Status("Choose a window before using push to talk.");}
                 else { shortcutHeld=true;voice.Start(false); }
             }
@@ -205,10 +226,17 @@ partial class Program
         public string op {get;set;}
         public int x {get;set;}
         public int y {get;set;}
+        public int endX {get;set;}
+        public int endY {get;set;}
+        public bool Point(string mode) {
+            return op!="key" && op!="done" && (op!="type" || mode=="Background");
+        }
         public int amount {get;set;}
         public string text {get;set;}
         public override string ToString() {
-            if(op=="click"||op=="scroll") return op+" at ("+x+", "+y+")"+(op=="scroll"?" • wheel "+amount:"");
+            if(op=="drag") return "Drag from ("+x+", "+y+") to ("+endX+", "+endY+")";
+            if(op=="scroll"||op=="hscroll") return op+" at ("+x+", "+y+") • wheel "+amount;
+            if(op!="type" && op!="key" && op!="done") return op+" at ("+x+", "+y+")";
             return op+"  "+text;
         }
     }
@@ -232,58 +260,24 @@ partial class Program
         } catch(IOException) { return null; }
           catch(DecoderFallbackException) { return null; }
     }
-    static async Task<Plan> Think(object data,CancellationToken token,bool codex)
-    {
-        if(!codex) return await RunWorker(data,token,null);
-        string folder=Path.Combine(Path.GetTempPath(),"Parachuting-"+Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        try { return await RunWorker(data,token,folder); }
-        finally {
-            foreach(string file in new[]{"frame.jpg","schema.json","answer.json"})
-                File.Delete(Path.Combine(folder,file));
-            Directory.Delete(folder);
-        }
-    }
-    static async Task<Plan> RunWorker(object data,CancellationToken token,string folder)
-    {
-        var json=new JavaScriptSerializer {MaxJsonLength=64000000};
-        var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"runtime\python.exe");
-        using(var proc=new Process()) {
-            proc.StartInfo=new ProcessStartInfo(path,"-I -B -X utf8 -m freefall.windows") {
-                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,
-                RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
-            };
-            token.ThrowIfCancellationRequested();
-            if(folder!=null) proc.StartInfo.EnvironmentVariables["PARACHUTING_TURN"]=folder;
-            proc.Start();
-            using(token.Register(delegate {try { if(!proc.HasExited) proc.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} })) {
-                var output=proc.StandardOutput.ReadToEndAsync();
-                var errors=proc.StandardError.ReadToEndAsync();
-                // Process owns the writer. Write UTF-8 directly, then close its writer once for EOF.
-                using(var input=proc.StandardInput) {
-                    var bytes=Encoding.UTF8.GetBytes(json.Serialize(data));
-                    token.ThrowIfCancellationRequested();
-                    await input.BaseStream.WriteAsync(bytes,0,bytes.Length,token);
-                }
-                var result=await output;
-                await errors;
-                token.ThrowIfCancellationRequested();
-                return json.Deserialize<Plan>(result);
-            }
-        }
-    }
     BitmapSource Picture(string jpeg,Plan plan)
     {
         var bmp=new BitmapImage();
         using(var ms=new MemoryStream(Convert.FromBase64String(jpeg))) {
             bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.StreamSource=ms; bmp.EndInit();
         }
-        if(plan.op!="click"&&plan.op!="scroll" && !(mode=="Background" && plan.op=="type")) return bmp;
+        if(!plan.Point(mode)) return bmp;
         var v=new DrawingVisual();
         using(var g=v.RenderOpen()) {
             g.DrawImage(bmp,new Rect(0,0,bmp.PixelWidth,bmp.PixelHeight));
             var center=new Point(plan.x,plan.y);
             double radius=Math.Max(12,bmp.PixelWidth/45);
+            if(plan.op=="drag") {
+                var end=new Point(plan.endX,plan.endY);
+                g.DrawLine(new Pen(Brushes.White,6),center,end);
+                g.DrawLine(new Pen(Brushes.Red,3),center,end);
+                g.DrawEllipse(Brushes.Red,new Pen(Brushes.White,2),end,7,7);
+            }
             g.DrawEllipse(null,new Pen(Brushes.White,9),center,radius,radius);
             g.DrawEllipse(null,new Pen(Brushes.Red,5),center,radius,radius);
         }
@@ -292,6 +286,7 @@ partial class Program
     }
     async Task<bool> Approve(string jpeg,Plan plan,string title,CancellationToken token)
     {
+        active.CancelAfter(Timeout.Infinite);
         Show();
         Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
         Label(mode=="Preview"?"Preview":"Waiting for you","#E69C0A");
@@ -303,12 +298,14 @@ partial class Program
         Get<StackPanel>("Review").Visibility=Visibility.Visible;
         bool preview=mode=="Preview";
         Btn("Allow").Content=preview?"Back to request":"Approve once";
+        Btn("Allow").ToolTip="With this button focused, press Enter or Y.";
         Btn("Fold").IsEnabled=false;
         Status(preview?"Preview only. No input sent.":"Check the action and target. Stop rejects this request.");
         approval=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try {
             using(token.Register(()=>approval.TrySetResult(false))) return await approval.Task;
         } finally {
+            active.CancelAfter(TimeSpan.FromMinutes(4));
             approval=null;
             Get<StackPanel>("Review").Visibility=Visibility.Collapsed;
             Get<StackPanel>("Inputs").Visibility=Visibility.Visible;
@@ -325,15 +322,20 @@ partial class Program
         Btn("Talk").IsEnabled=!value && Hands.IsChecked!=true;
         Hands.IsEnabled=!value || Hands.IsChecked==true;
     }
+    static async void Cleanup(Planner planner)
+    {
+        try { await Task.Run(()=>planner.Dispose()); }
+        catch(Exception e) { Diagnostic("worker-close",e.GetType().Name); }
+    }
     async void Run()
     {
-        if(active!=null || closing || loadingReview || voice.Transcribing) return;
+        if(recording!=null || active!=null || closing || loadingReview || voice.Transcribing) return;
         if(voice.Listening && Hands.IsChecked!=true) {Status("Release the microphone to finish speaking.");return;}
-        if(String.IsNullOrWhiteSpace(Get<TextBox>("Model").Text)) {
+        if(!ValidModel(Get<TextBox>("Model").Text.Trim())) {
             Expand(true);
             Get<StackPanel>("Options").Visibility=Visibility.Visible;
             Get<TextBox>("Model").Focus();
-            Status("Enter the vision model name before running.");
+            Status("Enter a vision model ID, never a key or URL.");
             return;
         }
         if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
@@ -349,7 +351,10 @@ partial class Program
         var provider=providerName=="Codex CLI"?"codex":providerName.ToLowerInvariant();
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
         if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
-        active=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var endpoint=provider=="lmstudio"?Server():"";
+        if(endpoint==null) { Expand(true);Get<StackPanel>("Options").Visibility=Visibility.Visible;return; }
+        int limit=(int)Get<ComboBox>("Limit").SelectedItem;
+        active=new CancellationTokenSource();
         var token=active.Token;
         Busy(true);
         elapsed.Restart(); lastStep=TimeSpan.Zero;
@@ -357,10 +362,12 @@ partial class Program
         Get<StackPanel>("Options").Visibility=Visibility.Collapsed;
         Label("Working","#F85A2A");
         var history=new List<string>();
+        var planner=new Planner();
         string receipt="Task stopped or failed.";
         try {
             bool sharing=false;
-            for(int i=0;i<8;i++) {
+            for(int i=0;i<limit;i++) {
+                active.CancelAfter(TimeSpan.FromMinutes(4));
                 token.ThrowIfCancellationRequested();
                 Label("Reading","#F85A2A");
                 Status("Reading selected window • step "+(i+1));
@@ -378,17 +385,21 @@ partial class Program
                     p=new Plan {op="click",x=point[0],y=point[1],text=""};
                     Step("Matched button by name");
                 } else {
-                    if(!sharing && provider!="lmstudio" && MessageBox.Show(win,
-                        "Share screenshots of "+title+", control labels, your request and action history with "+providerName+
+                    if(!sharing && (provider!="lmstudio" || endpoint!="")) {
+                        active.CancelAfter(Timeout.Infinite);
+                        if(MessageBox.Show(win,
+                        "Share screenshots of "+title+", control labels, your request and action history with "+(endpoint==""?providerName:endpoint)+
                         " for this task? Visible private information may be included.","Review cloud access",
                         MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) {
-                        Status("Sharing declined.");return;
+                            Status("Sharing declined.");return;
+                        }
+                        active.CancelAfter(TimeSpan.FromMinutes(4));
                     }
                     sharing=true;
                     token.ThrowIfCancellationRequested();
                     Label("Thinking","#F85A2A");
                     Status("Waiting for "+providerName+" • step "+(i+1));
-                    p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token,provider=="codex"),token);
+                    p=await Task.Run(()=>planner.Think(new {spec,endpoint,request,mode,jpeg,controls,history},token,provider=="codex"),token);
                     token.ThrowIfCancellationRequested();
                     if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
                     Step("Received model response");
@@ -403,25 +414,25 @@ partial class Program
                     if(!await Approve(jpeg,p,title,token)) {Status("Preview cancelled. No input sent.");return;}
                     Status("Preview only • "+p); receipt="Preview only. No input sent."; return;
                 }
-                // Model inference can outlast the frame lease. A new, identical capture
-                // is required before the person reviews it and again before input.
+                // Unpositioned actions and drags require an unchanged frame.
+                bool localized=p.Point(mode) && p.op!="drag" && p.op!="type";
                 string fresh=await Task.Run(()=>Desktop.Capture(hwnd),token);
                 token.ThrowIfCancellationRequested();
-                if(fresh!=jpeg) {Status("The window changed while planning. Run again for a new preview.");return;}
+                if(!await Task.Run(()=>Desktop.Matches(jpeg,fresh,p.x,p.y,localized),token)) {Status("The window changed while planning. Run again for a new preview.");return;}
                 if(!await Approve(jpeg,p,title,token)) {Status("Action cancelled.");return;}
                 token.ThrowIfCancellationRequested();
                 Label("Working","#F85A2A"); Status("Checking target before input…");
                 if(mode=="Drive") win.Topmost=false;
                 string result=await Task.Run(()=> {
                     Desktop.Validate(hwnd);
-                    if(Desktop.Capture(hwnd)!=jpeg) throw new InvalidOperationException("Window changed. Review a fresh request.");
+                    if(!Desktop.Matches(jpeg,Desktop.Capture(hwnd),p.x,p.y,localized)) throw new InvalidOperationException("Window changed. Review a fresh request.");
                     token.ThrowIfCancellationRequested();
                     if(point!=null) {
                         var again=Desktop.NamedButton(hwnd,buttonName);
                         if(again==null || again[0]!=p.x || again[1]!=p.y)
                             throw new InvalidOperationException("Button changed. Review a fresh request.");
                     }
-                    return Desktop.Execute(hwnd,mode,p.op,p.x,p.y,p.text,p.amount,token);
+                    return Desktop.Execute(hwnd,mode,p.op,p.x,p.y,p.text,p.amount,token,p.endX,p.endY);
                 },token);
                 win.Topmost=true;
                 Step(result);
@@ -429,12 +440,14 @@ partial class Program
                 history.Add(p+" • "+result);
                 await Task.Delay(500,token);
             }
-            Status("Stopped at eight approved steps. Check the target.");
-            receipt="Eight steps dispatched. Outcome unverified.";
+            Status("Stopped at the approved step limit. Check the target.");
+            receipt=limit+" steps dispatched. Outcome unverified.";
         } catch(Exception e) {
+            if(!token.IsCancellationRequested) Diagnostic("task",e.GetType().Name);
             Status(token.IsCancellationRequested?"Stopped or timed out. Check the target.":
                 e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.");
         } finally {
+            Cleanup(planner);
             elapsed.Stop(); Label(voice.Listening?"Listening":"Ready",voice.Listening?"#F85A2A":"#28A578");
             active.Dispose(); active=null; Busy(false); if(!closing) win.Topmost=true;
             if(review && !closing) {
@@ -448,7 +461,9 @@ partial class Program
         var app=new Application();
         long initialWindow=0;
         if(args.Length==2 && args[0]=="--window") Int64.TryParse(args[1],out initialWindow);
-        var ui=new Program(args.Length==1 && args[0]=="--review",initialWindow);
+        bool locked=args.Length==1 && args[0]=="--review-preview";
+        var ui=new Program(locked || (args.Length==1 && args[0]=="--review"),initialWindow);
+        if(locked) ui.Get<UniformGridAlias>("Modes").IsEnabled=false;
         if(args.Length==2 && (args[0]=="--export-panel" || args[0]=="--export-dark")) {
             ui.exportOnly=true;
             if(args[0]=="--export-dark") ui.Get<CheckBox>("Dark").IsChecked=true;

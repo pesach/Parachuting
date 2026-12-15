@@ -1,0 +1,64 @@
+# Run with Windows PowerShell 5.1 -STA and an extracted build. No input is dispatched.
+param([Parameter(Mandatory)][string]$App,[switch]$CheckCodex)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName System.Speech
+$exe = (Resolve-Path -LiteralPath (Join-Path $App 'Parachuting.exe')).Path
+$asm = [Reflection.Assembly]::LoadFile($exe)
+$panel = [Windows.Markup.XamlReader]::Load($asm.GetManifestResourceStream('Panel.xaml'))
+try {
+    foreach ($name in 'Target','Provider','Limit','Device','Models') {
+        $box = $panel.FindName($name)
+        if (!$box -or !$box.ApplyTemplate()) { throw ('Missing dropdown template for ' + $name) }
+        $popup = $box.Template.FindName('PART_Popup',$box)
+        if ($popup.Child.CornerRadius.TopLeft -lt 7) { throw ('Square list on ' + $name) }
+    }
+    $mode = $panel.FindName('Modes')
+    if ($mode.Children.Count -ne 3) { throw 'Mode selection missing' }
+    $path = Join-Path $PSScriptRoot '..\assets\desktop.png'
+    $light = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $path).Path))
+    $path = Join-Path $PSScriptRoot '..\assets\desktop-dark.png'
+    $dark = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $path).Path))
+    if (![Desktop]::Matches($light,$light,667,51,$true)) { throw 'Identical frame refused' }
+    if ([Desktop]::Matches($light,$dark,667,51,$true)) { throw 'Different target appearance accepted' }
+    if ([Desktop]::Matches($light,$dark,0,0,$false)) { throw 'Changed frame accepted for keys' }
+    $voice = [Voice]::new([Action[string]]{throw 'Unexpected transcription'},[Action[string]]{param($message) Write-Verbose $message})
+    try {
+        if ($voice.Listening -or $voice.Transcribing) { throw 'Audio started without request' }
+        $wav = Join-Path $env:WINDIR 'Media\ding.wav'
+        if (Test-Path -LiteralPath $wav) {
+            $voice.TranscribeFile($wav)
+            if (!$voice.Transcribing) { throw 'WAV transcription failed to start' }
+            $voice.Stop()
+            if ($voice.Transcribing -or $voice.Listening) { throw 'Stop did not cancel WAV' }
+            'Local WAV start and cancellation passed'
+        } else { Write-Warning 'Windows ding.wav missing. WAV lifecycle skipped.' }
+    } finally { $voice.Dispose() }
+    'Dropdown, mode, frame and idle speech checks passed'
+} finally { $panel.Close() }
+
+
+# Opt-in live check sends only the project's published light panel to Codex.
+if (!$CheckCodex) {return}
+Add-Type -AssemblyName System.Web.Extensions
+$plannerType=$asm.GetType('Program').GetNestedType('Planner',[Reflection.BindingFlags]::NonPublic)
+$planner=[Activator]::CreateInstance($plannerType,$true)
+$cancel=[Threading.CancellationTokenSource]::new(120000)
+try {
+    $inputData=[Collections.Generic.Dictionary[string,object]]::new()
+    $inputData.Add('spec','codex:default')
+    $inputData.Add('jpeg',$light)
+    $inputData.Add('mode','Preview')
+    $inputData.Add('controls','')
+    $inputData.Add('history',[string[]]@())
+    $inputData.Add('request','Which mode is selected?')
+    $first=$planner.Think($inputData,$cancel.Token,$true).GetAwaiter().GetResult()
+    if ($first.op -ne 'done' -or $first.text -notmatch 'Preview') { throw ('Unexpected response '+$first.error) }
+    $inputData['request']='Click the settings gear.'
+    $next=$planner.Think($inputData,$cancel.Token,$true).GetAwaiter().GetResult()
+    if ($next.op -ne 'click' -or [Math]::Abs($next.x-667) -gt 20 -or [Math]::Abs($next.y-51) -gt 20) {throw ('Unexpected target '+$next.error)}
+    'C# worker round trip verified at '+$next.x+','+$next.y
+} finally {
+    $planner.Dispose()
+    $cancel.Dispose()
+}
