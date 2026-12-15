@@ -5,13 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test-and-desktop-check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
 
@@ -24,7 +27,8 @@ jobs:
 
       - name: Run Python test suite
         shell: pwsh
-        run: & .\.venv\Scripts\python.exe -m pytest -q
+        run: |
+          & .\.venv\Scripts\python.exe -m pytest -q
 
       - name: Build native Windows desktop app
         shell: powershell
