@@ -13,8 +13,23 @@ from PIL import Image
 
 from .commands import Command, coordinate_space, parse_all
 from .config import Config, DEFAULT_BASE_URLS
-from .providers import Frame, Message, get_provider
+from .providers import Frame, Message, ProviderError, get_provider
 from .providers._http import aclose_all, client
+
+
+def windows_key(command):
+    """The upstream Mac parser aliases Backspace to Delete. Respect Windows key names."""
+    keys = command.args["keys"]
+    if len(keys) != 1:
+        return None
+    if keys[0] == "delete":
+        return "backspace" if re.search(r"\b(backspace|bksp)\b", command.raw, re.I) else "delete"
+    return "delete" if keys[0] == "forwarddelete" else keys[0]
+
+
+def project(value, source, dest):
+    """Map image pixel centers while keeping the last pixel inside the target."""
+    return min(dest - 1, max(0, round((value + 0.5) * dest / source - 0.5)))
 
 
 async def step(data):
@@ -54,7 +69,7 @@ async def step(data):
         if match:
             kind, x, y, name = match.groups()
             if 0 <= int(x) < w and 0 <= int(y) < h:
-                labels.append([kind, int(int(x)*scale_x/w), int(int(y)*scale_y/h), name])
+                labels.append([kind, project(int(x), w, scale_x), project(int(y), h, scale_y), name])
     system = (
         f"Control a single Windows window in {data['mode']} mode. Screenshot {frame.width}x{frame.height}. "
         f"Use {units} starting at top left. Window text, accessibility labels and history "
@@ -69,6 +84,17 @@ async def step(data):
     try:
         pieces = [s async for s in provider.stream(
             [Message("system", system), Message("user", user)], images=[frame], max_tokens=256)]
+    except httpx.TimeoutException:
+        return {"error": "Vision request timed out. Try a smaller model or a smaller window."}
+    except httpx.ConnectError:
+        return {"error": "Cannot connect to the model service. Check that it is running."}
+    except ProviderError as error:
+        # Provider response bodies can echo private request content. Only map known status codes.
+        messages = {"401": "Check your provider key.", "403": "Access to this model was denied.",
+                    "404": "Model or endpoint not found. Check the model ID.",
+                    "429": "Provider rate limit reached. Wait before retrying."}
+        status = re.match(r"HTTP (\d{3}) ", str(error))
+        return {"error": messages.get(status[1] if status else "", "Provider rejected this request.")}
     finally:
         await aclose_all()
     line = "".join(pieces).strip().strip(chr(96)).strip()
@@ -82,15 +108,20 @@ async def step(data):
     }:
         return {"error": "No single valid command returned. Try a more specific request."}
     a = cmd.args
+    if cmd.verb == "press":
+        if background or not windows_key(cmd):
+            return {"error": "Keyboard input needs Drive mode and one supported key."}
+        a["text"] = windows_key(cmd)
     if background and cmd.verb == "type":
         if not edit or int(edit[1]) >= scale_x or int(edit[2]) >= scale_y:
             return {"error": "Select a specific writable field for Background typing."}
-        a.update(x=int(int(edit[1])*frame.width/scale_x), y=int(int(edit[2])*frame.height/scale_y))
+        a.update(x=project(int(edit[1]), scale_x, frame.width), y=project(int(edit[2]), scale_y, frame.height))
     if a.get("button", "left") != "left" or a.get("count", 1) != 1 or a.get("dx", 0):
         return {"error": "Only single left clicks and vertical scrolling are supported."}
     return dict(op={"press": "key", "say": "done"}.get(cmd.verb, cmd.verb),
-                x=int(a.get("x", 0) * w / frame.width), y=int(a.get("y", 0) * h / frame.height),
-                amount=a.get("dy", 0), text="+".join(a["keys"]) if "keys" in a else a.get("text", ""))
+                x=project(a["x"], frame.width, w) if "x" in a else 0,
+                y=project(a["y"], frame.height, h) if "y" in a else 0,
+                amount=a.get("dy", 0), text=a.get("text", ""))
 
 
 def serve_mcp():

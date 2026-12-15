@@ -3,7 +3,7 @@
 <h1 align="center">Parachuting for Windows</h1>
 <p align="center"><strong>Say what you need. Check the next click.</strong></p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.1">Windows preview</a> ·
+  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.2">Windows preview</a> ·
   <a href="#first-flight">First flight</a> ·
   <a href="#choose-your-model">Models</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
@@ -12,7 +12,7 @@
 
 <img align="right" width="340" src="assets/desktop.png" alt="Native Windows panel with the microphone off, Ollama selected and Preview active">
 
-Choose an open window. Hold **Hold to talk** or type a request. Parachuting takes a picture of that window and asks a vision model what to do next.
+Choose an open window. Press and hold **Hold to talk** or type a request. Parachuting takes a picture of that window and asks a vision model what to do next.
 
 Try asking **“Where do I change the font?”** or **“Which option is selected?”** You can get an answer without giving the model control. If it proposes a click, look for the red ring on the captured window.
 
@@ -28,7 +28,7 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 
 ## First flight
 
-1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.1/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.1/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
+1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.2/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.2/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
 2. Use Windows x64 with .NET Framework 4.8. The package includes Python. You'll need a vision model separately.
 3. For the default local setup, install [Ollama](https://ollama.com/download/windows) and run `ollama pull qwen3-vl:4b`. Keep Ollama running.
 4. Open a window without sensitive content. Choose **Refresh**, select it, stay in **Preview**, and ask **“What controls can you see?”** Press **Run**.
@@ -70,7 +70,7 @@ Set cloud credentials in the environment before launching. Keep keys out of the 
 ## Know the boundaries
 
 - The selected window is the capture boundary. Any visible private information in it can reach the model, including in Preview. Avoid passwords, terminals, account changes and sensitive transactions.
-- Background supports compatible buttons, vertical scrolling and replacing an entire writable edit field. Drive supports single left clicks, vertical scrolling, Unicode typing and a restricted set of individual keys. There is no automatic switch to Drive.
+- Background supports compatible buttons, checkboxes, tabs, list selections, vertical scrolling and replacing an entire writable edit field. Drive supports single left clicks, vertical scrolling, Unicode typing and a restricted set of individual keys. There is no automatic switch to Drive.
 - A moved, changed, minimized, protected or blank window can stop an action. Animation and blinking carets can trigger the change check. Stop cannot undo input already sent.
 - This is an early Windows adaptation. Continuous realtime audio/video, drag gestures, the full upstream MCP toolset and macOS menu-bar UI are outside this preview.
 
