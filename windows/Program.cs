@@ -96,7 +96,7 @@ partial class Program
         Request.Text=words;
         Run();
     }
-    Program(bool mcp)
+    Program(bool mcp, long initialWindow)
     {
         review=mcp;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.xaml"))
@@ -144,6 +144,10 @@ partial class Program
             }
             Get<TextBlock>("Keys").Text=hotkey?"Stop with "+stopKey+" or press Esc twice.":"Global shortcut unavailable. Use Stop." ;
             Refresh();
+            if(initialWindow!=0) {
+                Target.SelectedValue=initialWindow;
+                if(Target.SelectedIndex<0) Status("Requested window unavailable. Choose a visible window.");
+            }
             if(!hotkey) Status("Global stop unavailable ("+error+"). Use Stop or Esc here.");
             if(review) {
                 win.Title="Parachuting • MCP review • "+stopKey;
@@ -399,7 +403,9 @@ partial class Program
     public static void Main(string[] args)
     {
         var app=new Application();
-        var ui=new Program(args.Length==1 && args[0]=="--review");
+        long initialWindow=0;
+        if(args.Length==2 && args[0]=="--window") Int64.TryParse(args[1],out initialWindow);
+        var ui=new Program(args.Length==1 && args[0]=="--review",initialWindow);
         if(args.Length==2 && (args[0]=="--export-panel" || args[0]=="--export-dark")) {
             ui.exportOnly=true;
             if(args[0]=="--export-dark") ui.Get<CheckBox>("Dark").IsChecked=true;
