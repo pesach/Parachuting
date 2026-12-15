@@ -1,7 +1,7 @@
 ![Parachuting, a voice and screen assistant for Windows](assets/banner.png)
 
 <h1 align="center">Parachuting for Windows</h1>
-<p align="center"><strong>Say what you need. Check the next click.</strong></p>
+<p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Use your voice and screen with Codex CLI or a supported local or cloud vision model.</p>
 <p align="center">
   <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.3">Windows preview</a> ·
   <a href="#first-flight">First flight</a> ·
