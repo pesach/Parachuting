@@ -4,7 +4,9 @@ param(
     [string]$Venv = (Join-Path $PSScriptRoot '..\.venv'),
     [string]$OutputRoot = (Join-Path $PSScriptRoot '..\dist'),
     [switch]$DesktopOnly,
-    [switch]$RuntimeOnly
+    [switch]$RuntimeOnly,
+    [ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$SigningThumbprint,
+    [uri]$TimestampUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +17,19 @@ $csc = Join-Path $framework 'csc.exe'
 $manifest = '/win32manifest:' + (Join-Path $PSScriptRoot 'Parachuting.manifest')
 $common = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', '/warnaserror+', $manifest,
     '/r:System.Windows.Forms.dll', '/r:Microsoft.CSharp.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
+$common += '/win32icon:' + (Join-Path $PSScriptRoot 'Parachuting.ico')
+$version = Join-Path $PSScriptRoot 'Version.cs'
+
+function Protect-ParachutingBinary([string]$Path) {
+    if (!$SigningThumbprint) { return }
+    if (!$TimestampUrl -or $TimestampUrl.Scheme -ne 'https') { throw 'Supply an HTTPS RFC 3161 timestamp URL.' }
+    $tool = (Get-Command 'signtool.exe' -CommandType Application -ErrorAction Stop).Source
+    & $tool sign /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampUrl.AbsoluteUri /td SHA256 $Path
+    if ($LASTEXITCODE) { throw 'Code signing failed.' }
+    & $tool verify /pa $Path
+    if ($LASTEXITCODE) { throw 'Signature verification failed.' }
+}
+
 $release = (New-Item -ItemType Directory -Path (Join-Path $OutputRoot (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))).FullName
 $app = (New-Item -ItemType Directory -Path (Join-Path $release 'Parachuting')).FullName
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $app
@@ -24,9 +39,10 @@ if (!$RuntimeOnly) {
     foreach ($name in 'PresentationCore','PresentationFramework','WindowsBase','WindowsFormsIntegration','UIAutomationClient','UIAutomationProvider','UIAutomationTypes','System.Speech') {
         $refs += '/r:' + (Join-Path $framework ('WPF\' + $name + '.dll'))
     }
-    $sources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | Where-Object Name -ne 'Setup.cs').FullName
+    $sources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | Where-Object { $_.Name -notin 'Setup.cs','Uninstall.cs' }).FullName
     & $csc @common @refs /main:Program ('/resource:' + (Join-Path $PSScriptRoot 'Panel.xaml') + ',Panel.xaml') ('/out:' + (Join-Path $app 'Parachuting.exe')) @sources
     if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
+    Protect-ParachutingBinary (Join-Path $app 'Parachuting.exe')
 }
 
 if ($DesktopOnly) { Write-Output $app; return }
@@ -46,18 +62,16 @@ Set-Content -LiteralPath (Join-Path $runtime 'python313._pth') -Encoding Ascii -
 $packages = Join-Path $runtime 'Lib\site-packages'
 
 # Copy only wheel-owned runtime files. Never copy .env, editable paths or the rest of a development environment.
-$distributions = @('colorama-0.4.6', 'pywin32-312')
-foreach ($line in Get-Content -LiteralPath (Join-Path $repo 'pyproject.toml')) {
-    if ($line -match '^\s*(?:voice = \[)?"([\w-]+)==([\d.]+)"') {
-        $distributions += ($Matches[1].Replace('-', '_').ToLowerInvariant() + '-' + $Matches[2])
-    }
-}
-foreach ($dist in $distributions) {
-    $record = Join-Path $site ($dist + '.dist-info\RECORD')
+$records = & (Join-Path $Venv 'Scripts\python.exe') -I -B (Join-Path $PSScriptRoot 'dependencies.py')
+if ($LASTEXITCODE -or !$records) { throw 'Could not resolve Windows runtime dependencies.' }
+foreach ($path in $records) {
+    $record = Join-Path $site $path
     foreach ($entry in Import-Csv -LiteralPath $record -Header 'Name','Hash','Length') {
         $rel = $entry.Name
         if ($rel -match '^\.\./|\.pyc$|/direct_url\.json$') { continue }
-        if ($rel -match '(^|/)\.\.(/|$)|[:\\]|^/') { throw ('Unsafe wheel entry in ' + $dist) }
+        if ($rel -match '(^|/)\.\.(/|$)|[:\\]|^/') { throw ('Unsafe wheel entry in ' + $path) }
+        # Pythonwin is a separate IDE. Keep pywin32 bindings for MCP and Codex child jobs.
+        if ($rel -match '^(pythonwin/|PyWin32\.chm$|_sounddevice_data/portaudio-binaries/libportaudio(arm64|32bit))') { continue }
         $destination = Join-Path $packages $rel
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
         [IO.File]::Copy((Join-Path $site $rel), $destination)
@@ -69,13 +83,23 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'freefall') 
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     [IO.File]::Copy($file.FullName, $target)
 }
-& (Join-Path $runtime 'python.exe') -B -I -c 'import freefall.windows, freefall.cli, freefall.server, freefall.mcp, mcp, sounddevice, win32api, PIL.Image, ssl'
+& (Join-Path $runtime 'python.exe') -B -I -c 'import freefall.windows, freefall.cli, freefall.server, freefall.mcp, mcp, sounddevice, win32api, win32job, pythoncom, PIL.Image, ssl'
 if ($LASTEXITCODE) { throw 'Embedded Python failed import verification.' }
 if ($RuntimeOnly) { Write-Output $runtime; return }
 
+# Bind removal to this build. Uninstall only files whose installed bytes still match.
+$inventory = Join-Path $release 'installed.sha256'
+Get-ChildItem -LiteralPath $app -File -Recurse | ForEach-Object {
+    (Get-FileHash -LiteralPath $_.FullName).Hash + ' ' + $_.FullName.Substring($app.Length + 1)
+} | Set-Content -LiteralPath $inventory -Encoding utf8
+$remove = Join-Path $app 'Uninstall.exe'
+& $csc @common /define:UNINSTALLER ('/resource:' + $inventory + ',installed.sha256') ('/out:' + $remove) $version (Join-Path $PSScriptRoot 'Uninstall.cs')
+if ($LASTEXITCODE) { throw 'Uninstaller compilation failed.' }
+Protect-ParachutingBinary $remove
 $zip = Join-Path $release 'Parachuting-Windows-x64.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($app, $zip)
 $setup = Join-Path $release 'ParachutingSetup.exe'
-& $csc @common ('/resource:' + $zip + ',Parachuting.zip') ('/out:' + $setup) (Join-Path $PSScriptRoot 'Setup.cs')
+& $csc @common /define:INSTALLER ('/resource:' + $zip + ',Parachuting.zip') ('/out:' + $setup) $version (Join-Path $PSScriptRoot 'Setup.cs')
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
+Protect-ParachutingBinary $setup
 Get-FileHash -LiteralPath $zip,$setup | Select-Object Path,Hash
