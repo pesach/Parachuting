@@ -3,6 +3,7 @@
 param(
     [string]$Venv = (Join-Path $PSScriptRoot '..\.venv'),
     [string]$OutputRoot = (Join-Path $PSScriptRoot '..\dist'),
+    [switch]$DesktopOnly,
     [switch]$RuntimeOnly
 )
 
@@ -28,6 +29,7 @@ if (!$RuntimeOnly) {
     if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
 }
 
+if ($DesktopOnly) { Write-Output $app; return }
 # Use the PSF embeddable build, not a machine-specific venv launcher or Windows Store interpreter.
 $archive = 'python-3.13.14-embed-amd64.zip'
 $cache = Join-Path (Split-Path -Parent $release) $archive
@@ -67,7 +69,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'freefall') 
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     [IO.File]::Copy($file.FullName, $target)
 }
-& (Join-Path $runtime 'python.exe') -B -I -c 'import freefall.cli, freefall.server, freefall.mcp, mcp, sounddevice, win32api, PIL.Image, ssl'
+& (Join-Path $runtime 'python.exe') -B -I -c 'import freefall.windows, freefall.cli, freefall.server, freefall.mcp, mcp, sounddevice, win32api, PIL.Image, ssl'
 if ($LASTEXITCODE) { throw 'Embedded Python failed import verification.' }
 if ($RuntimeOnly) { Write-Output $runtime; return }
 

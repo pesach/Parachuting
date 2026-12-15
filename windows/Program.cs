@@ -20,13 +20,13 @@ using Forms = System.Windows.Forms;
 
 class Program
 {
-    [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h,int id,int mods,int key);
+    [DllImport("user32",SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,int mods,int key);
     [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr h,int id);
     readonly Window win;
     readonly Voice voice;
     readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
     readonly bool review;
-    string mode;
+    string mode, stopKey;
     bool folded, closing, hotkey;
     CancellationTokenSource active;
     TaskCompletionSource<bool> approval;
@@ -48,7 +48,7 @@ class Program
         try {
             Target.ItemsSource=Desktop.Windows();
             Target.SelectedIndex=-1;
-            Status(Target.Items.Count==0?"No eligible windows. Open an app and refresh.":"Choose a window. Ctrl+Alt+F9 stops a task.");
+            Status(Target.Items.Count==0?"No eligible windows. Open an app and refresh.":"Choose a window. "+stopKey+" stops a task.");
         } catch { Status("Could not list windows. Try Refresh."); }
     }
     void Mode(string selected)
@@ -119,16 +119,22 @@ class Program
         Hands.Checked+=delegate { voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
         win.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape) Cancel();};
-        win.SourceInitialized+=delegate {
+        win.Loaded+=delegate {
             var h=new WindowInteropHelper(win).Handle;
             HwndSource.FromHwnd(h).AddHook(Hook);
-            hotkey=RegisterHotKey(h,1,0x4003,0x78);
-        };
-        win.Loaded+=delegate {
+            int error=0;
+            foreach(int key in new int[]{9,10,8,7,6,5,4,3,2,1,11}) {
+                if(!RegisterHotKey(h,1,0x4003,0x6F+key)) {error=Marshal.GetLastWin32Error();continue;}
+                hotkey=true;
+                stopKey="Ctrl+Alt+F"+key;
+                Btn("Stop").ToolTip=stopKey;
+                break;
+            }
             Refresh();
-            if(!hotkey) Status("Global stop unavailable. Use Stop or Esc here.");
+            if(!hotkey) Status("Global stop unavailable ("+error+"). Use Stop or Esc here.");
             if(review) {
-                win.Title="Parachuting • MCP review";
+                win.Title="Parachuting • MCP review • "+stopKey;
+
                 Request.Text=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8).ReadToEnd();
                 Status("External MCP request. Review it, select a window, then Run. Only a status is returned.");
             }
@@ -189,13 +195,13 @@ class Program
             }
         }
     }
-    static BitmapSource Picture(string jpeg,Plan plan)
+    BitmapSource Picture(string jpeg,Plan plan)
     {
         var bmp=new BitmapImage();
         using(var ms=new MemoryStream(Convert.FromBase64String(jpeg))) {
             bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.StreamSource=ms; bmp.EndInit();
         }
-        if(plan.op!="click"&&plan.op!="scroll") return bmp;
+        if(plan.op!="click"&&plan.op!="scroll" && !(mode=="Background" && plan.op=="type")) return bmp;
         var v=new DrawingVisual();
         using(var g=v.RenderOpen()) {
             g.DrawImage(bmp,new Rect(0,0,bmp.PixelWidth,bmp.PixelHeight));
@@ -214,8 +220,10 @@ class Program
         Get<Image>("Shot").Source=Picture(jpeg,plan);
         Get<TextBlock>("Action").Text=mode+" • "+title+"\n"+plan;
         Get<StackPanel>("Review").Visibility=Visibility.Visible;
+        bool preview=mode=="Preview";
+        Btn("Allow").Content=preview?"Back to request":"Approve once";
         Btn("Fold").IsEnabled=false;
-        Status("Check the action and target. Stop rejects this request.");
+        Status(preview?"Preview only. No input sent.":"Check the action and target. Stop rejects this request.");
         approval=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try {
             using(token.Register(()=>approval.TrySetResult(false))) return await approval.Task;
@@ -246,7 +254,7 @@ class Program
         string request=Request.Text;
         var provider=Get<ComboBox>("Provider").SelectedItem.ToString().ToLowerInvariant();
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
-        if(!hotkey && mode!="Preview") {Status("Close other Parachuting windows and reopen to enable global stop.");return;}
+        if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
         active=new CancellationTokenSource(TimeSpan.FromMinutes(4));
         var token=active.Token;
         Busy(true);
@@ -263,7 +271,10 @@ class Program
                 token.ThrowIfCancellationRequested();
                 Status("Reading selected window • step "+(i+1));
                 string jpeg=await Task.Run(()=>Desktop.Capture(hwnd),token);
-                string controls=await Task.Run(()=>Desktop.Inspect(hwnd),token);
+                string controls="";
+                try { controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
+                catch(System.Windows.Automation.ElementNotAvailableException) { Desktop.Validate(hwnd); }
+                catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
                 Status("Waiting for "+provider+" • step "+(i+1));
                 var p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token),token);
                 token.ThrowIfCancellationRequested();
@@ -273,17 +284,22 @@ class Program
                     receipt="Model responded after "+history.Count+" approved actions. Check the window for results.";
                     return;
                 }
-                if(mode=="Preview") {Status("Preview only • "+p); receipt="Preview only. No input sent."; return;}
+                if(mode=="Preview") {
+                    await Approve(jpeg,p,title,token);
+                    Status("Preview only • "+p); receipt="Preview only. No input sent."; return;
+                }
                 Desktop.Validate(hwnd);
                 if(!await Approve(jpeg,p,title,token)) {Status("Action cancelled.");return;}
                 token.ThrowIfCancellationRequested();
                 Status("Checking target before input…");
+                if(mode=="Drive") win.Topmost=false;
                 string result=await Task.Run(()=> {
                     Desktop.Validate(hwnd);
                     if(Desktop.Capture(hwnd)!=jpeg) throw new InvalidOperationException("Window changed. Review a fresh request.");
                     token.ThrowIfCancellationRequested();
                     return Desktop.Execute(hwnd,mode,p.op,p.x,p.y,p.text,p.amount,token);
                 },token);
+                win.Topmost=true;
                 history.Add(p+" • "+result);
                 await Task.Delay(500,token);
             }
@@ -293,7 +309,7 @@ class Program
             Status(token.IsCancellationRequested?"Stopped or timed out. Check the target.":
                 e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.");
         } finally {
-            active.Dispose(); active=null; Busy(false);
+            active.Dispose(); active=null; Busy(false); if(!closing) win.Topmost=true;
             if(review && !closing) {
                 Console.Out.WriteLine(receipt);Console.Out.Flush();win.Close();
             }

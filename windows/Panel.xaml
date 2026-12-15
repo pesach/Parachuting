@@ -20,7 +20,7 @@
   <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,6"/></Style>
   <Style TargetType="TextBox"><Setter Property="Padding" Value="8,6"/><Setter Property="BorderBrush" Value="#CCCCCC"/></Style>
  </Window.Resources>
- <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+ <ScrollViewer Background="#F8F8F8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
  <StackPanel Margin="18,14">
   <DockPanel>
    <Button Name="Fold" DockPanel.Dock="Right" Content="Collapse" Padding="9,4"/>
