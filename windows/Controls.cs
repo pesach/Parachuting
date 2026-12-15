@@ -224,7 +224,15 @@ public static class Desktop
                 Require(!point.HasValue,"Password controls are excluded.");
                 continue;
             }
-            if (names != null && !box.IsEmpty && info.ControlType != ControlType.Edit &&
+            if (names != null && info.ControlType == ControlType.Edit)
+            {
+                // Some providers expose the text as Name or on children of the edit.
+                if (!box.IsEmpty && info.IsEnabled)
+                    names.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
+                        "edit ({0:0},{1:0}) text field\n", box.X+box.Width/2-r.Left, box.Y+box.Height/2-r.Top);
+                continue;
+            }
+            if (names != null && !box.IsEmpty &&
                 info.ControlType != ControlType.Document && info.ControlType != ControlType.Text)
             {
                 string name = info.Name;
@@ -297,12 +305,44 @@ public static class Desktop
             if (atRoot && op != "scroll") break;
             Require(e.Current.IsEnabled && !e.Current.IsPassword, "Control disabled or protected.");
             object action;
-            if (op == "click" && e.TryGetCurrentPattern(InvokePattern.Pattern, out action))
+            if (op == "click")
             {
-                Check(h,t,r);
-                token.ThrowIfCancellationRequested();
-                ((InvokePattern)action).Invoke();
-                return "Invoked control.";
+                var kind = e.Current.ControlType;
+                // A selectable item may also offer Invoke, which can open it instead of selecting it.
+                var pattern = InvokePattern.Pattern;
+                if (kind == ControlType.CheckBox || (kind == ControlType.Button &&
+                    e.TryGetCurrentPattern(TogglePattern.Pattern, out action)))
+                    pattern = TogglePattern.Pattern;
+                else if (kind == ControlType.RadioButton || kind == ControlType.TabItem ||
+                    kind == ControlType.ListItem || kind == ControlType.TreeItem || kind == ControlType.DataItem)
+                    pattern = SelectionItemPattern.Pattern;
+
+                if (e.TryGetCurrentPattern(pattern, out action))
+                {
+                    var ancestor = e;
+                    int remaining = 32;
+                    while (ancestor != null && remaining-- > 0 && !Automation.Compare(ancestor,root))
+                        ancestor = walker.GetParent(ancestor);
+                    Require(ancestor != null && Automation.Compare(ancestor,root), "Control left the selected window.");
+                    var current = e.Current;
+                    Require(current.ControlType == kind && current.IsEnabled && !current.IsPassword &&
+                        !current.IsOffscreen && current.BoundingRectangle.Contains(point), "Control changed before click.");
+                    Check(h,t,r);
+                    token.ThrowIfCancellationRequested();
+                    if (pattern == TogglePattern.Pattern)
+                    {
+                        ((TogglePattern)action).Toggle();
+                        return "Requested toggle.";
+                    }
+                    if (pattern == SelectionItemPattern.Pattern)
+                    {
+                        ((SelectionItemPattern)action).Select();
+                        return "Requested selection.";
+                    }
+                    ((InvokePattern)action).Invoke();
+                    return "Invoked control.";
+                }
+                Require(pattern == InvokePattern.Pattern, "This control does not support background selection or toggling.");
             }
             if (op == "scroll" && e.TryGetCurrentPattern(ScrollPattern.Pattern, out action))
             {
