@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using UniformGridAlias = System.Windows.Controls.Primitives.UniformGrid;
+using Forms = System.Windows.Forms;
+
+class Program
+{
+    [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h,int id,int mods,int key);
+    [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr h,int id);
+    readonly Window win;
+    readonly Voice voice;
+    readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
+    readonly bool review;
+    string mode;
+    bool folded, closing, hotkey;
+    CancellationTokenSource active;
+    TaskCompletionSource<bool> approval;
+    T Get<T>(string name) where T:class { return (T)win.FindName(name); }
+    Button Btn(string name) { return Get<Button>(name); }
+    TextBox Request { get { return Get<TextBox>("Request"); } }
+    ComboBox Target { get { return Get<ComboBox>("Target"); } }
+    CheckBox Hands { get { return Get<CheckBox>("Hands"); } }
+    void Status(string message) { Get<TextBlock>("Status").Text=message; }
+    void Expand(bool open)
+    {
+        folded=!open;
+        Get<StackPanel>("Details").Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        Btn("Fold").Content=open?"Collapse":"Expand";
+        win.Width=open?428:315;
+    }
+    void Refresh()
+    {
+        try {
+            Target.ItemsSource=Desktop.Windows();
+            Target.SelectedIndex=-1;
+            Status(Target.Items.Count==0?"No eligible windows. Open an app and refresh.":"Choose a window. Ctrl+Alt+F9 stops a task.");
+        } catch { Status("Could not list windows. Try Refresh."); }
+    }
+    void Mode(string selected)
+    {
+        mode=selected;
+        foreach(Button b in Get<UniformGridAlias>("Modes").Children) {
+            bool on=(string)b.Content==mode;
+            b.Background=on?(Brush)win.Resources["Accent"]:Brushes.White;
+            b.Foreground=on?Brushes.White:Brushes.Black;
+        }
+        Get<TextBlock>("Hint").Text=mode=="Preview"?"Show the first proposed action without sending input.":
+            mode=="Background"?"Use supported controls only. Typing replaces a field.":"Uses your mouse and keyboard. Approve each action.";
+    }
+    void Show()
+    {
+        win.Show(); win.WindowState=WindowState.Normal; Expand(true); win.Activate();
+    }
+    void Cancel()
+    {
+        if(active!=null) active.Cancel();
+        if(approval!=null) approval.TrySetResult(false);
+        Hands.IsChecked=false;
+        voice.Stop();
+        Status("Stopped. Already dispatched input cannot be undone.");
+    }
+    void AudioStatus(string message)
+    {
+        Get<TextBlock>("Mic").Text=voice.Listening?"●   Listening":"●   Microphone off";
+        if(!voice.Listening) Hands.IsChecked=false;
+        if(active==null) Status(message);
+    }
+    void Heard(string words)
+    {
+        if(String.Equals(words.TrimEnd('.', '!'),"stop",StringComparison.OrdinalIgnoreCase)) { Cancel(); return; }
+        if(active!=null) return;
+        Request.Text=words;
+        Run();
+    }
+    Program(bool mcp)
+    {
+        review=mcp;
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.xaml"))
+            win=(Window)XamlReader.Load(stream);
+        win.MaxHeight=SystemParameters.WorkArea.Height-16;
+        voice=new Voice(Heard,AudioStatus);
+        var providers=Get<ComboBox>("Provider");
+        providers.ItemsSource=new[]{"Ollama","LMStudio","OpenAI","Anthropic","Gemini","OpenRouter"};
+        providers.SelectionChanged+=delegate {
+            Get<TextBox>("Model").Text=providers.SelectedIndex==0?"qwen3-vl:4b":"";
+        };
+        providers.SelectedIndex=0;
+        foreach(Button b in Get<UniformGridAlias>("Modes").Children)
+            b.Click+=delegate { Mode((string)b.Content); };
+        Mode("Preview");
+        Btn("Refresh").Click+=delegate { Refresh(); };
+        Btn("Clear").Click+=delegate { Request.Clear(); Request.Focus(); };
+        Btn("Fold").Click+=delegate { Expand(folded); };
+        Btn("Run").Click+=delegate { Run(); };
+        Btn("Stop").Click+=delegate { Cancel(); };
+        Btn("Allow").Click+=delegate { if(approval!=null) approval.TrySetResult(true); };
+        var talk=Btn("Talk");
+        talk.PreviewMouseLeftButtonDown+=(s,e)=>{e.Handled=true; if(talk.CaptureMouse()) voice.Start(false);};
+        talk.PreviewMouseLeftButtonUp+=(s,e)=>{e.Handled=true; talk.ReleaseMouseCapture();};
+        talk.LostMouseCapture+=delegate { voice.Release(); };
+        talk.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Space&&!e.IsRepeat) voice.Start(false);};
+        talk.PreviewKeyUp+=(s,e)=>{if(e.Key==Key.Space) voice.Release();};
+        talk.LostKeyboardFocus+=delegate {voice.Release();};
+        Hands.Checked+=delegate { voice.Start(true); talk.IsEnabled=!voice.Listening; };
+        Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
+        win.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape) Cancel();};
+        win.SourceInitialized+=delegate {
+            var h=new WindowInteropHelper(win).Handle;
+            HwndSource.FromHwnd(h).AddHook(Hook);
+            hotkey=RegisterHotKey(h,1,0x4003,0x78);
+        };
+        win.Loaded+=delegate {
+            Refresh();
+            if(!hotkey) Status("Global stop unavailable. Use Stop or Esc here.");
+            if(review) {
+                win.Title="Parachuting • MCP review";
+                Request.Text=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8).ReadToEnd();
+                Status("External MCP request. Review it, select a window, then Run. Only a status is returned.");
+            }
+        };
+        tray.Icon=System.Drawing.SystemIcons.Application;
+        tray.Text="Parachuting";
+        tray.DoubleClick+=delegate { Show(); };
+        tray.ContextMenuStrip=new Forms.ContextMenuStrip();
+        tray.ContextMenuStrip.Items.Add("Show Parachuting",null,delegate { Show(); });
+        tray.ContextMenuStrip.Items.Add("Stop",null,delegate { Cancel(); });
+        tray.ContextMenuStrip.Items.Add("Exit",null,delegate { win.Close(); });
+        tray.Visible=true;
+        win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized) {Cancel(); win.Hide();} };
+        win.Closing+=delegate {
+            closing=true; Cancel(); voice.Dispose();
+            if(hotkey) UnregisterHotKey(new WindowInteropHelper(win).Handle,1);
+            tray.Dispose();
+        };
+    }
+    IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled)
+    {
+        if(msg==0x312 && w.ToInt32()==1) {Cancel();handled=true;}
+        return IntPtr.Zero;
+    }
+
+    public class Plan {
+        public string error {get;set;}
+        public string op {get;set;}
+        public int x {get;set;}
+        public int y {get;set;}
+        public int amount {get;set;}
+        public string text {get;set;}
+        public override string ToString() {
+            if(op=="click"||op=="scroll") return op+" at ("+x+", "+y+")"+(op=="scroll"?" • wheel "+amount:"");
+            return op+"  "+text;
+        }
+    }
+    static async Task<Plan> Think(object data,CancellationToken token)
+    {
+        var json=new JavaScriptSerializer {MaxJsonLength=64000000};
+        var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"runtime\python.exe");
+        using(var proc=new Process()) {
+            proc.StartInfo=new ProcessStartInfo(path,"-I -B -X utf8 -m freefall.windows") {
+                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,
+                RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
+            };
+            token.ThrowIfCancellationRequested();
+            proc.Start();
+            using(token.Register(delegate {try { if(!proc.HasExited) proc.Kill(); } catch(InvalidOperationException) {} })) {
+                var output=proc.StandardOutput.ReadToEndAsync();
+                var errors=proc.StandardError.ReadToEndAsync();
+                using(var input=new StreamWriter(proc.StandardInput.BaseStream,new UTF8Encoding(false)))
+                    await input.WriteAsync(json.Serialize(data));
+                var result=await output;
+                await errors;
+                token.ThrowIfCancellationRequested();
+                return json.Deserialize<Plan>(result);
+            }
+        }
+    }
+    static BitmapSource Picture(string jpeg,Plan plan)
+    {
+        var bmp=new BitmapImage();
+        using(var ms=new MemoryStream(Convert.FromBase64String(jpeg))) {
+            bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.StreamSource=ms; bmp.EndInit();
+        }
+        if(plan.op!="click"&&plan.op!="scroll") return bmp;
+        var v=new DrawingVisual();
+        using(var g=v.RenderOpen()) {
+            g.DrawImage(bmp,new Rect(0,0,bmp.PixelWidth,bmp.PixelHeight));
+            var center=new Point(plan.x,plan.y);
+            double radius=Math.Max(12,bmp.PixelWidth/45);
+            g.DrawEllipse(null,new Pen(Brushes.White,9),center,radius,radius);
+            g.DrawEllipse(null,new Pen(Brushes.Red,5),center,radius,radius);
+        }
+        var image=new RenderTargetBitmap(bmp.PixelWidth,bmp.PixelHeight,96,96,PixelFormats.Pbgra32);
+        image.Render(v); return image;
+    }
+    async Task<bool> Approve(string jpeg,Plan plan,string title,CancellationToken token)
+    {
+        Show();
+        Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
+        Get<Image>("Shot").Source=Picture(jpeg,plan);
+        Get<TextBlock>("Action").Text=mode+" • "+title+"\n"+plan;
+        Get<StackPanel>("Review").Visibility=Visibility.Visible;
+        Btn("Fold").IsEnabled=false;
+        Status("Check the action and target. Stop rejects this request.");
+        approval=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            using(token.Register(()=>approval.TrySetResult(false))) return await approval.Task;
+        } finally {
+            approval=null;
+            Get<StackPanel>("Review").Visibility=Visibility.Collapsed;
+            Get<StackPanel>("Inputs").Visibility=Visibility.Visible;
+            Btn("Fold").IsEnabled=true;
+            Get<Image>("Shot").Source=null;
+            Get<TextBlock>("Action").Text="";
+        }
+    }
+    void Busy(bool value)
+    {
+        Get<StackPanel>("Inputs").IsEnabled=!value;
+        Btn("Run").IsEnabled=!value;
+        Btn("Talk").IsEnabled=!value && Hands.IsChecked!=true;
+        Hands.IsEnabled=!value || Hands.IsChecked==true;
+    }
+    async void Run()
+    {
+        if(active!=null || closing) return;
+        if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
+            Expand(true);Status("Select a window and enter or speak a request."); return;
+        }
+        long hwnd=(long)Target.SelectedValue;
+        string title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
+        string request=Request.Text;
+        var provider=Get<ComboBox>("Provider").SelectedItem.ToString().ToLowerInvariant();
+        string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
+        if(!hotkey && mode!="Preview") {Status("Close other Parachuting windows and reopen to enable global stop.");return;}
+        active=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var token=active.Token;
+        Busy(true);
+        var history=new List<string>();
+        string receipt="Task stopped or failed.";
+        try {
+            if(provider!="ollama" && provider!="lmstudio" && MessageBox.Show(win,
+                "Share screenshots of "+title+", control labels, your request and action history with "+provider+
+                " for this task? Visible private information may be included.","Review cloud access",
+                MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) {
+                Status("Sharing declined.");return;
+            }
+            for(int i=0;i<8;i++) {
+                token.ThrowIfCancellationRequested();
+                Status("Reading selected window • step "+(i+1));
+                string jpeg=await Task.Run(()=>Desktop.Capture(hwnd),token);
+                string controls=await Task.Run(()=>Desktop.Inspect(hwnd),token);
+                Status("Waiting for "+provider+" • step "+(i+1));
+                var p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token),token);
+                token.ThrowIfCancellationRequested();
+                if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
+                if(p.op=="done") {
+                    Status("Model response • "+p.text);
+                    receipt="Model responded after "+history.Count+" approved actions. Check the window for results.";
+                    return;
+                }
+                if(mode=="Preview") {Status("Preview only • "+p); receipt="Preview only. No input sent."; return;}
+                Desktop.Validate(hwnd);
+                if(!await Approve(jpeg,p,title,token)) {Status("Action cancelled.");return;}
+                token.ThrowIfCancellationRequested();
+                Status("Checking target before input…");
+                string result=await Task.Run(()=> {
+                    Desktop.Validate(hwnd);
+                    if(Desktop.Capture(hwnd)!=jpeg) throw new InvalidOperationException("Window changed. Review a fresh request.");
+                    token.ThrowIfCancellationRequested();
+                    return Desktop.Execute(hwnd,mode,p.op,p.x,p.y,p.text,p.amount,token);
+                },token);
+                history.Add(p+" • "+result);
+                await Task.Delay(500,token);
+            }
+            Status("Stopped at eight approved steps. Check the target.");
+            receipt="Eight steps dispatched. Outcome unverified.";
+        } catch(Exception e) {
+            Status(token.IsCancellationRequested?"Stopped or timed out. Check the target.":
+                e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.");
+        } finally {
+            active.Dispose(); active=null; Busy(false);
+            if(review && !closing) {
+                Console.Out.WriteLine(receipt);Console.Out.Flush();win.Close();
+            }
+        }
+    }
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        var app=new Application();
+        var ui=new Program(args.Length==1 && args[0]=="--review");
+        if(args.Length==2 && args[0]=="--export-panel") {
+            // Render only the native idle panel. No screen pixels or open-window titles are exported.
+            ui.win.ShowInTaskbar=false;
+            ui.win.Left=-32000; ui.win.Top=-32000;
+            ui.win.WindowStartupLocation=WindowStartupLocation.Manual;
+            ui.win.ContentRendered+=delegate {
+                try {
+                    var view=(FrameworkElement)ui.win.Content;
+                    var raster=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth*2),(int)Math.Ceiling(view.ActualHeight*2),192,192,PixelFormats.Pbgra32);
+                    raster.Render(view);
+                    var png=new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(raster));
+                    using(var file=new FileStream(args[1],FileMode.CreateNew)) png.Save(file);
+                } finally {ui.win.Close();}
+            };
+        }
+        app.Run(ui.win);
+    }
+}
