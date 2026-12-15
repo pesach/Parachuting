@@ -323,6 +323,9 @@ partial class Program
         long hwnd=(long)Target.SelectedValue;
         string title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
         string request=Request.Text;
+        var intent=System.Text.RegularExpressions.Regex.Match(request.Trim(),
+            @"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)\s+(?i:button)[.!]?\z");
+        string buttonName=intent.Success?intent.Groups[1].Value.Trim().Trim('"'):null;
         var provider=Get<ComboBox>("Provider").SelectedItem.ToString().ToLowerInvariant();
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
         if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
@@ -351,19 +354,30 @@ partial class Program
                 try { controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
                 catch(System.Windows.Automation.ElementNotAvailableException) { Desktop.Validate(hwnd); }
                 catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
-                Step("Captured selected window"); Label("Thinking","#F85A2A");
-                Status("Waiting for "+provider+" • step "+(i+1));
-                var p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token),token);
+                Step("Captured selected window");
+                int[] point=null;
+                if(buttonName!=null && history.Count==0)
+                    point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName),token);
+                Plan p;
+                if(point!=null) {
+                    p=new Plan {op="click",x=point[0],y=point[1],text=""};
+                    Step("Matched button by name");
+                } else {
+                    Label("Thinking","#F85A2A");
+                    Status("Waiting for "+provider+" • step "+(i+1));
+                    p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token),token);
+                    token.ThrowIfCancellationRequested();
+                    if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
+                    Step("Received model response");
+                }
                 token.ThrowIfCancellationRequested();
-                if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
-                Step("Received model response");
                 if(p.op=="done") {
                     Status("Model response • "+p.text);
                     receipt="Model responded after "+history.Count+" approved actions. Check the window for results.";
                     return;
                 }
                 if(mode=="Preview") {
-                    await Approve(jpeg,p,title,token);
+                    if(!await Approve(jpeg,p,title,token)) {Status("Preview cancelled. No input sent.");return;}
                     Status("Preview only • "+p); receipt="Preview only. No input sent."; return;
                 }
                 // CPU inference can outlast the frame lease. A new, identical capture
@@ -379,10 +393,16 @@ partial class Program
                     Desktop.Validate(hwnd);
                     if(Desktop.Capture(hwnd)!=jpeg) throw new InvalidOperationException("Window changed. Review a fresh request.");
                     token.ThrowIfCancellationRequested();
+                    if(point!=null) {
+                        var again=Desktop.NamedButton(hwnd,buttonName);
+                        if(again==null || again[0]!=p.x || again[1]!=p.y)
+                            throw new InvalidOperationException("Button changed. Review a fresh request.");
+                    }
                     return Desktop.Execute(hwnd,mode,p.op,p.x,p.y,p.text,p.amount,token);
                 },token);
                 win.Topmost=true;
                 Step(result);
+                if(point!=null) {receipt="Dispatched one approved click. Verify the result in the target.";Status(receipt);return;}
                 history.Add(p+" • "+result);
                 await Task.Delay(500,token);
             }

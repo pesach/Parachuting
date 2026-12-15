@@ -280,6 +280,37 @@ public static class Desktop
         }
     }
 
+    // Resolve only explicit, single-button requests. Never infer a click from
+    // instructions in the window, or choose between two controls with the same label.
+    public static int[] NamedButton(long hwnd, string name)
+    {
+        using (new Pixels())
+        {
+            var h=new IntPtr(hwnd);
+            var target=Lookup(h);
+            var r=Current(h,target,false);
+            var root=AutomationElement.FromHandle(h);
+            var buttons=root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+            int[] found=null;
+            foreach(AutomationElement button in buttons)
+            {
+                var info=button.Current;
+                if(info.IsOffscreen || info.IsPassword ||
+                   !String.Equals(info.Name.Trim(),name,StringComparison.OrdinalIgnoreCase)) continue;
+                Require(found==null,"Multiple buttons have that name. Specify the surrounding controls.");
+                Require(info.IsEnabled,"The requested button is disabled.");
+                var box=info.BoundingRectangle;
+                Require(!box.IsEmpty && box.Width>0 && box.Height>0,"Button has no visible bounds.");
+                int x=(int)Math.Floor(box.X+box.Width/2), y=(int)Math.Floor(box.Y+box.Height/2);
+                Require(x>=r.Left && y>=r.Top && x<r.Right && y<r.Bottom,"Button outside target window.");
+                found=new[]{x-r.Left,y-r.Top};
+            }
+            Check(h,target,r);
+            return found;
+        }
+    }
+
     static AutomationElement Focus(AutomationElement root)
     {
         var focused = AutomationElement.FocusedElement;
