@@ -14,7 +14,7 @@ The script signs and verifies the desktop executable before hashing its contents
 
 1. Double-click **ParachutingSetup.exe** and choose **Install**. Setup includes Python and adds a Start menu shortcut for your Windows account.
 2. Keep the window open while the progress bar is moving. When setup finishes, choose **Open Parachuting** to get started or **Finish** to open it later from Start.
-3. [Connect your preferred AI provider](../README.md#connect-openai-claude-or-gemini) and try a request in Preview.
+3. [Connect your preferred AI provider](../README.md#connect-a-model) and try a request in Preview.
 
 For an upgrade, close the app and any MCP client using its runtime. Run the new installer and choose **Update**. Setup saves your previous installation in a separate folder and displays its location. Inspect the backup for personal files before removing it.
 
