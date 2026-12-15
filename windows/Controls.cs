@@ -385,6 +385,34 @@ public static class Desktop
         return new Input { Type=1, Data=new Payload { Key=new Key { Vk=vk, Scan=scan, Flags=flags } } };
     }
 
+    // Keep shortcuts limited to selection and navigation. Send modifier-up in the
+    // same batch so cancellation cannot split an approved chord.
+    static Input[] KeyStroke(string text)
+    {
+        string[] parts = (text ?? "").ToLowerInvariant().Split('+');
+        ushort key, modifier = 0;
+        if (parts.Length == 2)
+        {
+            if (parts[0] == "ctrl" || parts[0] == "control") modifier = 17;
+            else if (parts[0] == "shift") modifier = 16;
+            Require(modifier != 0, "Unsupported modifier.");
+        }
+        Require(parts.Length <= 2, "Only one modifier is supported.");
+        string name = parts[parts.Length - 1];
+        if (modifier == 17 && name == "a") key = 65;
+        else
+        {
+            Require(Keys.TryGetValue(name,out key), "Unsupported key.");
+            Require(modifier == 0 || name == "left" || name == "right" || name == "home" || name == "end",
+                "Unsupported shortcut.");
+        }
+        int flags = key>=33 && key<=46 ? 1 : 0;
+        var down = Keyboard(key,0,flags);
+        var up = Keyboard(key,0,flags|2);
+        return modifier == 0 ? new [] { down, up }
+                             : new [] { Keyboard(modifier,0,0), down, up, Keyboard(modifier,0,2) };
+    }
+
     static Input Pointer(int flags, int x, int y, int data)
     {
         return new Input { Data=new Payload { Mouse=new Mouse { Flags=flags, X=x, Y=y, Data=data } } };
@@ -415,8 +443,8 @@ public static class Desktop
                 Require(!String.IsNullOrEmpty(text) && text.Length<=2000, "Invalid text length.");
                 foreach (char c in text) Require(!Char.IsControl(c), "Send control keys separately.");
             }
-            ushort key=0;
-            if (op=="key") Require(mode=="Drive" && text!=null && Keys.TryGetValue(text,out key), "Unsupported key or mode.");
+            if (op=="key") Require(mode=="Drive", "Keys require Drive mode.");
+            var stroke = op=="key" ? KeyStroke(text) : null;
             var h = new IntPtr(hwnd);
             Target t = Lookup(h);
             Rect r = Current(h,t,true);
@@ -447,8 +475,7 @@ public static class Desktop
                 Require(focus.Current.HasKeyboardFocus && !focus.Current.IsPassword, "Focus changed or protected.");
                 if (op=="key")
                 {
-                    int flags = key>=33 && key<=46 ? 1 : 0;
-                    Send(h,t,r,token,new [] {Keyboard(key,0,flags),Keyboard(key,0,flags|2)});
+                    Send(h,t,r,token,stroke);
                 }
                 else
                 {
