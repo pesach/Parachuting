@@ -104,9 +104,9 @@ partial class Program
         win.MaxHeight=SystemParameters.WorkArea.Height-16;
         voice=new Voice(Heard,AudioStatus);
         var providers=Get<ComboBox>("Provider");
-        providers.ItemsSource=new[]{"Ollama","LMStudio","OpenAI","Anthropic","Gemini","OpenRouter"};
+        providers.ItemsSource=new[]{"Codex CLI","LMStudio","OpenAI","Anthropic","Gemini","OpenRouter"};
         providers.SelectionChanged+=delegate {
-            Get<TextBox>("Model").Text=providers.SelectedIndex==0?"qwen3-vl:4b":"";
+            Get<TextBox>("Model").Text=providers.SelectedIndex==0?"default":"";
         };
         providers.SelectedIndex=0;
         foreach(Button b in Get<UniformGridAlias>("Modes").Children)
@@ -226,7 +226,19 @@ partial class Program
         } catch(IOException) { return null; }
           catch(DecoderFallbackException) { return null; }
     }
-    static async Task<Plan> Think(object data,CancellationToken token)
+    static async Task<Plan> Think(object data,CancellationToken token,bool codex)
+    {
+        if(!codex) return await RunWorker(data,token,null);
+        string folder=Path.Combine(Path.GetTempPath(),"Parachuting-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try { return await RunWorker(data,token,folder); }
+        finally {
+            foreach(string file in new[]{"frame.jpg","schema.json","answer.json"})
+                File.Delete(Path.Combine(folder,file));
+            Directory.Delete(folder);
+        }
+    }
+    static async Task<Plan> RunWorker(object data,CancellationToken token,string folder)
     {
         var json=new JavaScriptSerializer {MaxJsonLength=64000000};
         var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"runtime\python.exe");
@@ -236,6 +248,7 @@ partial class Program
                 RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
             };
             token.ThrowIfCancellationRequested();
+            if(folder!=null) proc.StartInfo.EnvironmentVariables["PARACHUTING_TURN"]=folder;
             proc.Start();
             using(token.Register(delegate {try { if(!proc.HasExited) proc.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} })) {
                 var output=proc.StandardOutput.ReadToEndAsync();
@@ -326,7 +339,8 @@ partial class Program
         var intent=System.Text.RegularExpressions.Regex.Match(request.Trim(),
             @"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)\s+(?i:button)[.!]?\z");
         string buttonName=intent.Success?intent.Groups[1].Value.Trim().Trim('"'):null;
-        var provider=Get<ComboBox>("Provider").SelectedItem.ToString().ToLowerInvariant();
+        var providerName=Get<ComboBox>("Provider").SelectedItem.ToString();
+        var provider=providerName=="Codex CLI"?"codex":providerName.ToLowerInvariant();
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
         if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
         active=new CancellationTokenSource(TimeSpan.FromMinutes(4));
@@ -339,12 +353,7 @@ partial class Program
         var history=new List<string>();
         string receipt="Task stopped or failed.";
         try {
-            if(provider!="ollama" && provider!="lmstudio" && MessageBox.Show(win,
-                "Share screenshots of "+title+", control labels, your request and action history with "+provider+
-                " for this task? Visible private information may be included.","Review cloud access",
-                MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) {
-                Status("Sharing declined.");return;
-            }
+            bool sharing=false;
             for(int i=0;i<8;i++) {
                 token.ThrowIfCancellationRequested();
                 Label("Reading","#F85A2A");
@@ -363,9 +372,17 @@ partial class Program
                     p=new Plan {op="click",x=point[0],y=point[1],text=""};
                     Step("Matched button by name");
                 } else {
+                    if(!sharing && provider!="lmstudio" && MessageBox.Show(win,
+                        "Share screenshots of "+title+", control labels, your request and action history with "+providerName+
+                        " for this task? Visible private information may be included.","Review cloud access",
+                        MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) {
+                        Status("Sharing declined.");return;
+                    }
+                    sharing=true;
+                    token.ThrowIfCancellationRequested();
                     Label("Thinking","#F85A2A");
-                    Status("Waiting for "+provider+" • step "+(i+1));
-                    p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token),token);
+                    Status("Waiting for "+providerName+" • step "+(i+1));
+                    p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token,provider=="codex"),token);
                     token.ThrowIfCancellationRequested();
                     if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
                     Step("Received model response");
@@ -380,7 +397,7 @@ partial class Program
                     if(!await Approve(jpeg,p,title,token)) {Status("Preview cancelled. No input sent.");return;}
                     Status("Preview only • "+p); receipt="Preview only. No input sent."; return;
                 }
-                // CPU inference can outlast the frame lease. A new, identical capture
+                // Model inference can outlast the frame lease. A new, identical capture
                 // is required before the person reviews it and again before input.
                 string fresh=await Task.Run(()=>Desktop.Capture(hwnd),token);
                 token.ThrowIfCancellationRequested();

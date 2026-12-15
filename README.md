@@ -3,16 +3,16 @@
 <h1 align="center">Parachuting for Windows</h1>
 <p align="center"><strong>Say what you need. Check the next click.</strong></p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.2">Windows preview</a> ·
+  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.3">Windows preview</a> ·
   <a href="#first-flight">First flight</a> ·
   <a href="#choose-your-model">Models</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
 
-<img align="right" width="340" src="assets/desktop.png" alt="Native Windows panel with the microphone off, Ollama selected and Preview active">
+<img align="right" width="340" src="assets/desktop.png" alt="Native Windows panel with the microphone off, Codex CLI selected and Preview active">
 
-Choose an open window. Press and hold **Hold to talk** or type a request. Parachuting takes a picture of that window and asks a vision model what to do next.
+Choose an open window. Press and hold the orange microphone or type a request. Parachuting captures that window. It can match a named button locally or ask Codex CLI to propose the next step.
 
 Try asking **“Where do I change the font?”** or **“Which option is selected?”** You can get an answer without giving the model control. If it proposes a click, look for the red ring on the captured window.
 
@@ -28,20 +28,25 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 
 ## First flight
 
-1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.2/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.2/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
+1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.3/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.3/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned.
 2. Use Windows x64 with .NET Framework 4.8. The package includes Python. You'll need a vision model separately.
-3. For the default local setup, install [Ollama](https://ollama.com/download/windows) and run `ollama pull qwen3-vl:4b`. Keep Ollama running.
-4. Open a window without sensitive content. Choose **Refresh**, select it, stay in **Preview**, and ask **“What controls can you see?”** Press **Run**.
+3. Install [Codex CLI](https://developers.openai.com/codex/cli/) and run `codex login`. Check `codex login status` before opening Parachuting. Keep **Codex CLI · default** selected for your first request.
+4. Open a window without sensitive content. Click **↻**, select it, stay in **Preview**, and ask **“What controls can you see?”** Press **Run**.
 5. Try a live mode when you're ready. **Approve once** applies to one action. **Stop** cancels pending work. Hover over Stop to see the registered global shortcut, normally **Ctrl+Alt+F9**.
 
-**Voice** uses the installed Windows speech recognizer and default microphone. Hold the talk button while speaking and release it to submit. Hands-free submits recognized phrases while idle. Say “stop” or use the Stop button to end listening. Minimize to stop and hide in the tray. Double-click the tray icon to return.
+**Voice** uses the installed Windows speech recognizer and default microphone. Hold the microphone button while speaking and release it to submit. Hands-free submits recognized phrases while idle. Say “stop” or use the Stop button to end listening. Minimize to stop and hide in the tray. Double-click the tray icon to return.
+
+Open **⚙** to switch to dark mode, enable **Ctrl+Space** for push-to-talk or transcribe a WAV recording. [Compare Windows features with Freefall](WINDOWS-PARITY.md).
+
+<p align="center"><img width="340" src="assets/desktop-dark.png" alt="Parachuting in dark mode with Preview selected"></p>
 
 ## What happens after you speak?
 
 ```mermaid
 flowchart LR
   A[Speech or text] --> B[Selected window]
-  B --> C[Vision model]
+  B -->|Unique named button| D
+  B -->|Other requests| C[Vision model]
   C --> D{Next step}
   D -->|Answer or preview| E[Show result]
   D -->|Live action| F{Approve once?}
@@ -58,19 +63,21 @@ Each task has a four-minute cancellation timer and a limit of eight approved act
 
 | Provider | What to enter |
 | --- | --- |
-| Ollama | A local vision model such as `qwen3-vl:4b` |
+| Codex CLI | `default` or a vision model ID available to your signed-in CLI |
 | LM Studio | The loaded vision model ID on the local server at port 1234 |
 | OpenAI | Vision model ID and `OPENAI_API_KEY` |
 | Anthropic | Vision model ID and `ANTHROPIC_API_KEY` |
 | Gemini | Vision model ID and `GEMINI_API_KEY` |
 | OpenRouter | Vision model ID and `OPENROUTER_API_KEY` |
 
-Set cloud credentials in the environment before launching. Keep keys out of the request and model fields. The app asks before sharing captures, control labels, requests and action history with a cloud provider. Local options use localhost. Check that your local service actually runs the model on-device.
+Codex CLI runs a separate, ephemeral, read-only request with the selected image. It uses your CLI sign-in and skips your personal CLI configuration. The app asks before sharing data with Codex. Only approve a window you are comfortable sending. For a request like **“Click the Select button”**, a unique accessible match can go straight to local review.
+
+For the other cloud providers, set credentials in the environment before launching. Keep keys out of the request and model fields. The app asks before sharing captures, control labels, requests and action history with a cloud provider. Local options use localhost. Check that your local service actually runs the model on-device.
 
 ## Know the boundaries
 
 - The selected window is the capture boundary. Any visible private information in it can reach the model, including in Preview. Avoid passwords, terminals, account changes and sensitive transactions.
-- Background supports compatible buttons, checkboxes, tabs, list selections, vertical scrolling and replacing an entire writable edit field. Drive supports single left clicks, vertical scrolling, Unicode typing and a restricted set of individual keys. There is no automatic switch to Drive.
+- Background supports compatible buttons, checkboxes, tabs, list selections, vertical scrolling and replacing an entire writable edit field. Drive supports single left clicks, vertical scrolling, Unicode typing and navigation keys, Ctrl+A and Ctrl or Shift with Left, Right, Home or End. There is no automatic switch to Drive.
 - A moved, changed, minimized, protected or blank window can stop an action. Animation and blinking carets can trigger the change check. Stop cannot undo input already sent.
 - This is an early Windows adaptation. Continuous realtime audio/video, drag gestures, the full upstream MCP toolset and macOS menu-bar UI are outside this preview.
 

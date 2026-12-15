@@ -1,0 +1,22 @@
+# Windows and Freefall feature comparison
+
+Compared with [Freefall dc2e9f4](https://github.com/walidboulanouar/freefall/tree/dc2e9f454c8125ddbcc7c9828c68d53159d7dcc0). The Windows desktop uses its own selected-window loop. The presence of a Python backend in the tree does not mean it is connected to the desktop.
+
+| Freefall feature | Windows implementation | Verification and limits |
+| --- | --- | --- |
+| Compact light and dark popovers | Orange parachute, microphone bar, three modes, task status, elapsed time and step durations | Rendered both themes and exercised the switch, expansion, settings and mode buttons. Layout includes explicit window and model selectors. |
+| Menu bar and companion | Tray menu, compact view, colored status, marked screenshot and zoom | Compact view exercised. No animated companion following the cursor or automatic countdown. |
+| Onboarding and settings | Provider and model controls, keyboard shortcut, theme, local WAV and minimize controls | Six providers listed. No first-run wizard, saved preferences, desktop credential vault or provider discovery. |
+| Voice | Local Windows dictation, hold button, opt-in Ctrl+Space, hands-free and local WAV | Real recognizer and cancellation lifecycle checked with existing Windows notification audio. No human speech or live microphone transcription verified. No partial-transcript decisions or duplex audio. |
+| Dry-run | Preview gives an answer or one proposed step | No live input. An invalid or incomplete command stops the request. |
+| Background | Windows UI Automation invokes supported buttons, toggles and selections, scrolls vertically or replaces one writable edit | Disposable Character Map capture, inspection, button activation and field replacement verified. Control support varies by application. No automatic fallback to Drive. |
+| Drive | Window-scoped SendInput with foreground, geometry and occlusion checks | Foreground and occlusion refusals observed. Approved single clicks in Background and Drive changed the Character Map field from empty to `!` to `!!`. Multi-step Drive remains unverified. Individual navigation keys, Ctrl+A and Ctrl/Shift with Left, Right, Home or End are allowed. No unrestricted shortcuts, drag, double-click, held input or horizontal scrolling. |
+| Emergency stop | Stop, the registered global shortcut, focused Escape, double Escape polling while active | Registration observed. Escape cancelled planning and Stop cancelled a marked Preview without sending input. No system-wide physical-input takeover hook. In-flight native calls cannot always be interrupted. |
+| Capture | PrintWindow and UI Automation for a selected visible window with physical coordinates | Real window captured. Minimized, protected, rapidly changing and GPU-rendered content can fail. Mixed-DPI monitor transitions unverified. No continuous multi-display stream. |
+| Models | Codex CLI by default, LM Studio, OpenAI, Anthropic, Gemini and OpenRouter | The packaged worker used a signed-in Codex CLI to identify the active mode and locate the settings gear at (667, 51) on the 776 × 683 panel export. The full cloud consent flow and other providers were not exercised. Realtime providers and the optional pointer model are not connected to this panel. |
+| Planning and safety | One command per turn, per-action approval, target revalidation and an eight-action limit | No upstream parallel decision model, streamed execution or task queue. Exact image rechecks can reject animation or a blinking caret. Review before approving. |
+| MCP | One stdio tool opens a human review window and returns status | Verified discovery, prefilling a request through the packaged MCP server and closing the review without action. An approved MCP action was not exercised. This client does not expose the upstream observe, direct-action, decision, task-management or HTTP control interfaces. |
+| CLI and metrics | Native window selection with `--window` and an in-memory activity list | No Windows equivalent of the full Mac CLI, session replay, six-clock trace, benchmark suite or remote brain transport. |
+| Distribution | x64 portable ZIP and fresh-install per-user setup | Unsigned. All 1,931 files extracted from the installer matched the portable package by SHA-256. Extraction is separate from Start-menu installation, upgrade and uninstall testing. |
+
+The inherited Python tests exercise the original engine. They do not establish desktop equivalence. The latest public preview can be older than the source described here.
