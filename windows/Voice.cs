@@ -25,7 +25,9 @@ public sealed class Voice : IDisposable
         this.status = status;
     }
 
-    public bool Listening { get { return engine != null && !finishing; } }
+    public bool Listening { get { return engine != null && !finishing && !readingFile; } }
+    public bool Transcribing { get { return readingFile; } }
+    private bool readingFile;
 
     // A new engine per recording lets Stop invalidate even queued recognizer callbacks.
     private void Post(SpeechRecognitionEngine source, Action callback)
@@ -42,11 +44,37 @@ public sealed class Voice : IDisposable
     /// </summary>
     public void Start(bool handsFree)
     {
+        Begin(handsFree, null);
+    }
+
+    /// <summary>Read a local WAV through the installed recognizer. Emits one transcript at EOF.
+    /// Stop cancels without submitting. Rejects concurrent recording and UNC paths.</summary>
+    public void TranscribeFile(string path)
+    {
+        ui.VerifyAccess();
+        if (String.IsNullOrWhiteSpace(path) || path.Length < 4 || path[1] != ':' ||
+            (path[2] != '\\' && path[2] != '/') ||
+            !String.Equals(System.IO.Path.GetExtension(path), ".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            status("Choose a local WAV file.");
+            return;
+        }
+        Begin(false, path);
+    }
+
+    private void Begin(bool handsFree, string file)
+    {
         ui.VerifyAccess();
         if (disposed) throw new ObjectDisposedException("Voice");
+        if (readingFile || (file != null && engine != null))
+        {
+            status("Stop the current audio session first.");
+            return;
+        }
         if (Listening) return;
         Close();
         continuous = handsFree;
+        readingFile = file != null;
         var words = new StringBuilder();
         string failure = "Install Windows speech recognition for your language or type a request.";
         try
@@ -68,10 +96,13 @@ public sealed class Voice : IDisposable
             };
             source.RecognizeCompleted += delegate(object sender, RecognizeCompletedEventArgs e) {
                 Post(source, delegate {
-                    bool deliver = finishing && !e.Cancelled && e.Error == null;
+                    // SAPI marks a normal RecognizeAsyncStop as cancelled too.
+                    // An explicit Stop detaches this engine, so Post ignores its completion.
+                    bool deliver = (finishing || (readingFile && !e.Cancelled)) && e.Error == null;
+                    bool fromFile = readingFile;
                     Close();
-                    if (!deliver) status("Listening stopped. Check your microphone and try again.");
-                    else if (words.Length == 0) status("No speech recognized. Hold to try again.");
+                    if (!deliver) status(fromFile ? "Could not read the WAV file." : "Listening stopped. Check your microphone and try again.");
+                    else if (words.Length == 0) status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold to try again.");
                     else
                     {
                         status("Microphone off");
@@ -81,7 +112,12 @@ public sealed class Voice : IDisposable
             };
 
             failure = "Cannot listen. Check the default microphone and Windows microphone access.";
-            source.SetInputToDefaultAudioDevice();
+            if (readingFile)
+            {
+                failure = "Choose a readable PCM WAV file.";
+                source.SetInputToWaveFile(file);
+            }
+            else source.SetInputToDefaultAudioDevice();
             source.RecognizeAsync(RecognizeMode.Multiple);
         }
         catch (Exception)
@@ -90,7 +126,7 @@ public sealed class Voice : IDisposable
             status(failure);
             return;
         }
-        status(handsFree ? "Hands-free listening" : "Listening until you release");
+        status(readingFile ? "Transcribing WAV file" : handsFree ? "Hands-free listening" : "Listening until you release");
     }
 
     /// <summary>Finalize held speech as one request. Hands-free continues until Stop.</summary>
@@ -123,6 +159,7 @@ public sealed class Voice : IDisposable
         var source = engine;
         engine = null;
         finishing = false;
+        readingFile = false;
         if (source == null) return;
         try { if (cancel) source.RecognizeAsyncCancel(); }
         catch (InvalidOperationException) { /* Recognition already ended. */ }
