@@ -29,6 +29,9 @@ partial class Program
     bool folded, closing, hotkey, loadingReview;
     CancellationTokenSource active;
     TaskCompletionSource<bool> approval;
+    TaskCompletionSource<string> choicePrompt;
+    sealed class QueuedTask { public long Hwnd; public string Title, Mode, Request, ScheduleId; }
+    readonly List<QueuedTask> taskQueue = new List<QueuedTask>();
     T Get<T>(string name) where T:class { return (T)win.FindName(name); }
     Button Btn(string name) { return Get<Button>(name); }
     TextBox Request { get { return Get<TextBox>("Request"); } }
@@ -74,6 +77,14 @@ partial class Program
         Get<TextBlock>("Hint").Text=mode=="Preview"?"See the next step without sending input.":
             mode=="Background"?"Use supported controls only. Typing replaces a field.":"Uses your mouse and keyboard. Approve each action.";
     }
+    void Notify(string title, string message, Forms.ToolTipIcon icon = Forms.ToolTipIcon.Info)
+    {
+        if(closing || exportOnly || String.IsNullOrWhiteSpace(message)) return;
+        try {
+            string body=message.Length>200?message.Substring(0,197)+"…":message;
+            tray.ShowBalloonTip(4000,title,body,icon);
+        } catch(Exception) {}
+    }
     void Show()
     {
         win.Show(); win.WindowState=WindowState.Normal; Expand(true); win.Activate(); Fit();
@@ -82,12 +93,16 @@ partial class Program
     {
         if(loadingReview && !closing) { win.Close(); return; }
         StopRecording();
+        bool hadQueue=taskQueue.Count>0;
+        taskQueue.Clear();
+        RenderQueue();
         if(active!=null) active.Cancel();
         shortcutHeld=false;
         if(approval!=null) approval.TrySetResult(false);
+        if(choicePrompt!=null) choicePrompt.TrySetResult(null);
         Hands.IsChecked=false;
         voice.Stop();
-        Status("Stopped. Already dispatched input cannot be undone.");
+        Status(hadQueue?"Stopped and cleared queued tasks.":"Stopped. Already dispatched input cannot be undone.");
     }
     void AudioStatus(string message)
     {
@@ -103,7 +118,13 @@ partial class Program
     void Heard(string words)
     {
         if(String.Equals(words.TrimEnd('.', '!'),"stop",StringComparison.OrdinalIgnoreCase)) { Cancel(); return; }
-        if(active!=null) return;
+        if(active!=null) {
+            if(!review && localRequest==null && Target.SelectedValue!=null && !String.IsNullOrWhiteSpace(words)) {
+                var title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
+                EnqueueTask((long)Target.SelectedValue,title,mode,words.Trim(),null);
+            }
+            return;
+        }
         Request.Text=words;
         Run();
     }
@@ -115,7 +136,7 @@ partial class Program
         win.MaxHeight=SystemParameters.WorkArea.Height-16;
         voice=new Voice(Heard,AudioStatus);
         var providers=Get<ComboBox>("Provider");
-        providers.ItemsSource=new[]{"Codex CLI","LMStudio","OpenAI","Anthropic","Gemini","OpenRouter"};
+        providers.ItemsSource=new[]{"Codex CLI","LMStudio","Ollama","vLLM","Local server","OpenAI","Anthropic","Gemini","OpenRouter"};
         providers.SelectionChanged+=delegate {
             Get<TextBox>("Model").Text=Preset((string)providers.SelectedItem);
         };
@@ -126,6 +147,10 @@ partial class Program
         BindPanel();
         BindPreferences();
         BindGuide();
+        BindUpdater();
+        BindHistory();
+        BindScheduler();
+        Btn("ClearQueue").Click+=delegate { taskQueue.Clear(); RenderQueue(); Status("Queue cleared."); };
         Btn("SetupHelp").Visibility=review?Visibility.Collapsed:Visibility.Visible;
         Btn("Devices").Click+=delegate {Dictate(true);};
         Btn("Record").Click+=delegate {Dictate(false);};
@@ -202,12 +227,21 @@ partial class Program
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) ?? System.Drawing.SystemIcons.Application;
         tray.Text="Parachuting";
         tray.DoubleClick+=delegate { Show(); };
+        tray.BalloonTipClicked+=delegate { Show(); };
         tray.ContextMenuStrip=new Forms.ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("Show Parachuting",null,delegate { Show(); });
         tray.ContextMenuStrip.Items.Add("Stop",null,delegate { Cancel(); });
         tray.ContextMenuStrip.Items.Add("Exit",null,delegate { win.Close(); });
         tray.Visible=true;
-        win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized) {Cancel(); if(!closing) win.Hide();} };
+        win.StateChanged+=delegate {
+            if(win.WindowState==WindowState.Minimized) {
+                if(active!=null && mode!="Drive") {
+                    if(!closing) { win.Hide(); Notify("Parachuting","Working in the background. Click to reopen."); }
+                } else {
+                    Cancel(); if(!closing) win.Hide();
+                }
+            }
+        };
         win.Closing+=delegate {
             closing=true; SavePreferences(); pulse.Stop(); Cancel(); voice.Dispose();
             if(shortcutRegistered) UnregisterHotKey(new WindowInteropHelper(win).Handle,2);
@@ -236,10 +270,11 @@ partial class Program
         public int endX {get;set;}
         public int endY {get;set;}
         public bool Point(string mode) {
-            return op!="key" && op!="done" && (op!="type" || mode=="Background");
+            return op!="key" && op!="done" && op!="ask" && (op!="type" || mode=="Background");
         }
         public int amount {get;set;}
         public string text {get;set;}
+        public string[] choices {get;set;}
         public override string ToString() {
             if(op=="drag") return "Drag from ("+x+", "+y+") to ("+endX+", "+endY+")";
             if(op=="scroll"||op=="hscroll") return op+" at ("+x+", "+y+") • wheel "+amount;
@@ -308,6 +343,7 @@ partial class Program
     async Task<bool> Approve(string jpeg,Plan plan,string title,CancellationToken token)
     {
         active.CancelAfter(Timeout.Infinite);
+        if(!win.IsVisible) Notify(mode=="Preview"?"Preview ready":"Approval needed",title+": "+plan.ToString());
         Show();
         Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
         Label(mode=="Preview"?"Preview":"Waiting for you","#E69C0A");
@@ -316,6 +352,8 @@ partial class Program
         Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
         Get<Image>("Shot").Source=Picture(jpeg,plan);
         Get<TextBlock>("Action").Text=localRequest!=null?"The ring marks the button in "+title+". No click was sent.":mode+" • "+title+"\n"+(mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:plan.ToString());
+        Get<StackPanel>("ChoiceButtons").Visibility=Visibility.Collapsed;
+        Btn("Allow").Visibility=Visibility.Visible;
         Get<StackPanel>("Review").Visibility=Visibility.Visible;
         bool preview=mode=="Preview";
         Btn("Allow").Content=localRequest!=null?"Back to setup":preview?"Back to request":"Approve once";
@@ -335,11 +373,87 @@ partial class Program
             Get<TextBlock>("Action").Text="";
         }
     }
+    async Task<string> AskChoice(string jpeg,Plan plan,string title,CancellationToken token)
+    {
+        active.CancelAfter(Timeout.Infinite);
+        if(!win.IsVisible) Notify("Question from Parachuting",plan.text);
+        Show();
+        Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
+        Label("Needs your input","#E69C0A");
+        Get<Image>("Shot").Stretch=Stretch.Uniform;
+        Get<Image>("Shot").MaxHeight=220;
+        Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
+        Get<Image>("Shot").Source=Picture(jpeg,plan);
+        Get<TextBlock>("Action").Text=title+"\n"+plan.text;
+        var box=Get<StackPanel>("ChoiceButtons");
+        box.Children.Clear();
+        choicePrompt=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if(plan.choices!=null) {
+            foreach(string opt in plan.choices) {
+                string pick=opt;
+                var b=new Button {Content=new TextBlock {Text=pick,TextWrapping=TextWrapping.Wrap},Margin=new Thickness(0,2,0,2)};
+                b.SetResourceReference(Button.BackgroundProperty,"Tile");
+                b.Click+=delegate { if(choicePrompt!=null) choicePrompt.TrySetResult(pick); };
+                box.Children.Add(b);
+            }
+        }
+        box.Visibility=Visibility.Visible;
+        Btn("Allow").Visibility=Visibility.Collapsed;
+        Get<StackPanel>("Review").Visibility=Visibility.Visible;
+        Btn("Fold").IsEnabled=false;
+        Status("Choose an answer to continue, or Stop to cancel.");
+        try {
+            using(token.Register(()=>choicePrompt.TrySetResult(null))) return await choicePrompt.Task;
+        } finally {
+            active.CancelAfter(TimeSpan.FromMinutes(4));
+            choicePrompt=null;
+            box.Children.Clear();
+            box.Visibility=Visibility.Collapsed;
+            Btn("Allow").Visibility=Visibility.Visible;
+            Get<StackPanel>("Review").Visibility=Visibility.Collapsed;
+            Get<StackPanel>("Inputs").Visibility=Visibility.Visible;
+            Btn("Fold").IsEnabled=true;
+            Get<Image>("Shot").Source=null;
+            Get<TextBlock>("Action").Text="";
+        }
+    }
+    void EnqueueTask(long hwnd,string title,string taskMode,string requestText,string scheduleId)
+    {
+        if(taskQueue.Count>=10) { Status("Task queue is full (10). Wait or clear the queue."); return; }
+        taskQueue.Add(new QueuedTask {Hwnd=hwnd,Title=title,Mode=taskMode,Request=requestText,ScheduleId=scheduleId});
+        RenderQueue();
+        Status("Queued (#"+taskQueue.Count+"). It will run next.");
+    }
+    void RenderQueue()
+    {
+        var bar=Get<Border>("QueueBar");
+        var list=Get<StackPanel>("QueueList");
+        list.Children.Clear();
+        if(taskQueue.Count==0) { bar.Visibility=Visibility.Collapsed; return; }
+        Get<TextBlock>("QueueSummary").Text="Queued ("+taskQueue.Count+")";
+        for(int i=0;i<taskQueue.Count;i++) {
+            var item=taskQueue[i];
+            var row=new DockPanel {Margin=new Thickness(0,2,0,2)};
+            var del=new Button {Content="×",FontSize=11,Padding=new Thickness(4,1,4,1),ToolTip="Remove queued task"};
+            DockPanel.SetDock(del,Dock.Right);
+            del.Click+=delegate { taskQueue.Remove(item); RenderQueue(); };
+            row.Children.Add(del);
+            var txt=new TextBlock {Text=(i+1)+". ["+item.Mode+"] "+item.Request,FontSize=12,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
+            row.Children.Add(txt);
+            list.Children.Add(row);
+        }
+        bar.Visibility=Visibility.Visible;
+    }
     void Busy(bool value)
     {
         Btn("Settings").IsEnabled=Btn("ModelLink").IsEnabled=!value;
-        Get<StackPanel>("Inputs").IsEnabled=!value;
-        Btn("Run").IsEnabled=!value;
+        bool canQueue=value && !review && localRequest==null && !loadingReview;
+        Target.IsEnabled=Btn("Refresh").IsEnabled=Get<UniformGridAlias>("Modes").IsEnabled=!value;
+        Get<StackPanel>("Options").IsEnabled=!value;
+        Request.IsEnabled=!value || canQueue;
+        Btn("Clear").IsEnabled=!value || canQueue;
+        Btn("Run").IsEnabled=!value || canQueue;
+        Btn("Run").Content=canQueue?"Queue":"Run ↵";
         Btn("Talk").IsEnabled=!value && Hands.IsChecked!=true;
         Hands.IsEnabled=!value || Hands.IsChecked==true;
     }
@@ -348,23 +462,38 @@ partial class Program
         try { await Task.Run(()=>planner.Dispose()); }
         catch(Exception e) { Diagnostic("worker-close",e.GetType().Name); }
     }
-    async void Run()
+    void Run()
     {
-        if(Guiding || recording!=null || active!=null || closing || loadingReview || voice.Transcribing) return;
+        if(Guiding || recording!=null || closing || loadingReview || voice.Transcribing) return;
+        if(active!=null) {
+            if(review || localRequest!=null) return;
+            if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
+                Status("Select a window and enter a request to queue."); return;
+            }
+            string qTitle=((KeyValuePair<long,string>)Target.SelectedItem).Value;
+            EnqueueTask((long)Target.SelectedValue,qTitle,mode,Request.Text.Trim(),null);
+            Request.Clear();
+            return;
+        }
         if(voice.Listening && Hands.IsChecked!=true) {Status("Release the microphone to finish speaking.");return;}
-        if(Request.Text!=localRequest && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
+        if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
+            Expand(true);Status("Select a window and enter or speak a request."); return;
+        }
+        long hwnd=(long)Target.SelectedValue;
+        string title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
+        ExecuteTask(hwnd,title,mode,Request.Text,null);
+    }
+    async void ExecuteTask(long hwnd,string title,string taskMode,string request,string scheduleId)
+    {
+        if(active!=null || closing) return;
+        if(mode!=taskMode) Mode(taskMode);
+        if(request!=localRequest && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
             Expand(true);
             Get<StackPanel>("Options").Visibility=Visibility.Visible;
             Get<TextBox>("Model").Focus();
             Status("Enter a vision model ID, never a key or URL.");
             return;
         }
-        if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
-            Expand(true);Status("Select a window and enter or speak a request."); return;
-        }
-        long hwnd=(long)Target.SelectedValue;
-        string title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
-        string request=Request.Text;
         bool localOnly=localRequest!=null;
         if(localOnly && (request!=localRequest || hwnd!=localWindow || mode!="Preview")) {
             Status("This example is for Preview in the original window. Enter a new request to continue.");
@@ -374,10 +503,10 @@ partial class Program
             @"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)\s+(?i:button)[.!]?\z");
         string buttonName=intent.Success?intent.Groups[1].Value.Trim().Trim('"'):null;
         var providerName=Get<ComboBox>("Provider").SelectedItem.ToString();
-        var provider=providerName=="Codex CLI"?"codex":providerName.ToLowerInvariant();
+        var provider=VendorId(providerName);
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
         if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
-        var endpoint=!localOnly && provider=="lmstudio"?Server():"";
+        var endpoint=!localOnly && IsLocalProvider(provider)?Server():"";
         if(endpoint==null) { Expand(true);Get<StackPanel>("Options").Visibility=Visibility.Visible;return; }
         int limit=(int)Get<ComboBox>("Limit").SelectedItem;
         active=new CancellationTokenSource();
@@ -412,7 +541,7 @@ partial class Program
                     Step("Matched button by name");
                 } else {
                     if(localOnly) {Status("Could not find that button. Open Setup guide and try another one.");return;}
-                    if(!sharing && (provider!="lmstudio" || endpoint!="")) {
+                    if(!sharing && !(IsLocalProvider(provider) && IsLoopbackEndpoint(endpoint))) {
                         active.CancelAfter(Timeout.Infinite);
                         if(MessageBox.Show(win,
                         "Share screenshots of "+title+", control labels, your request and action history with "+(endpoint==""?providerName:endpoint)+
@@ -432,9 +561,17 @@ partial class Program
                     Step("Received model response");
                 }
                 token.ThrowIfCancellationRequested();
+                if(p.op=="ask") {
+                    string picked=await AskChoice(jpeg,p,title,token);
+                    if(picked==null) { Status("Question cancelled."); return; }
+                    Step("Answered: "+picked);
+                    history.Add("Question: "+p.text+" -> User chose: "+picked);
+                    continue;
+                }
                 if(p.op=="done") {
                     Status("Model response • "+p.text);
                     receipt="Model responded after "+history.Count+" approved actions. Check the window for results.";
+                    if(!win.IsVisible) Notify("Parachuting finished",p.text);
                     return;
                 }
                 if(mode=="Preview") {
@@ -471,24 +608,38 @@ partial class Program
             receipt=limit+" steps dispatched. Outcome unverified.";
         } catch(Exception e) {
             if(!token.IsCancellationRequested) Diagnostic("task",e.GetType().Name);
-            Status(token.IsCancellationRequested?"Stopped or timed out. Check the target.":
-                e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.");
+            string err=token.IsCancellationRequested?"Stopped or timed out. Check the target.":
+                e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.";
+            Status(err);
+            if(!win.IsVisible) Notify("Parachuting stopped",err,Forms.ToolTipIcon.Warning);
         } finally {
+            string finalMessage=Get<TextBlock>("Status").Text;
             Cleanup(planner);
             elapsed.Stop(); Label(voice.Listening?"Listening":"Ready",voice.Listening?"#F85A2A":"#28A578");
             active.Dispose(); active=null; Busy(false); if(!closing) win.Topmost=true;
+            if(!localOnly && !closing) RecordHistory(request,title,taskMode,finalMessage,history.Count,hwnd);
+            if(scheduleId!=null && !closing) MarkScheduleFinished(scheduleId,finalMessage);
             if(localOnly && !closing) {
-                string message=Get<TextBlock>("Status").Text;
                 localRequest=null;
                 Request.Text=priorRequest;
                 Mode(priorMode);
                 Guide(true);
-                Get<TextBlock>("TourResult").Text=message;
+                Get<TextBlock>("TourResult").Text=finalMessage;
             }
             if(review && !closing) {
                 Console.Out.WriteLine(receipt);Console.Out.Flush();win.Close();
+            } else if(!closing && !token.IsCancellationRequested && taskQueue.Count>0) {
+                DrainQueue();
             }
         }
+    }
+    void DrainQueue()
+    {
+        if(taskQueue.Count==0) return;
+        var next=taskQueue[0];
+        taskQueue.RemoveAt(0);
+        RenderQueue();
+        win.Dispatcher.BeginInvoke(new Action(()=>ExecuteTask(next.Hwnd,next.Title,next.Mode,next.Request,next.ScheduleId)));
     }
     [STAThread]
     public static void Main(string[] args)

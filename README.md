@@ -4,10 +4,10 @@
 <p align="center">
   <strong>Talk, it clicks.</strong><br>
   A free, open-source Windows alternative to OpenAI Skydive.<br>
-  Use OpenAI, Claude, Gemini, OpenRouter, Codex CLI, or LM Studio with any window you choose.
+  Use OpenAI, Claude, Gemini, OpenRouter, Codex CLI, or local open-source servers (Ollama, LM Studio, vLLM, llama.cpp) with any window you choose.
 </p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.9">Download</a> ·
+  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.10">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#connect-a-model">Connect a model</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
@@ -30,7 +30,7 @@ Start by asking **“Where do I change the font?”** or **“Which option is se
 
 ## Quick start
 
-1. **Install** — Download the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.9/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.9/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
+1. **Install** — Download the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.10/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.10/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
 2. **Try it right away** — On first launch, the built-in tour lets you inspect buttons in any open window (like Calculator) with no account or API key required.
 3. **Connect a model** — Pick one provider below, paste your API key in Parachuting, and try a request in **Preview**.
 4. **Go live when ready** — Switch to **Background** or **Drive**, review each step with **Approve once**, and stop anytime with **Stop**, **Esc twice**, or **Ctrl+Alt+F9**.
@@ -53,7 +53,7 @@ Pick any one provider below (API usage may incur charges from your provider):
 
 - **[Codex CLI](https://developers.openai.com/codex/cli/)** *(default)* — Already signed in with `codex login`? Skip the API key and keep **Codex CLI · default** selected.
 - **OpenRouter** — Choose **OpenRouter** in Settings, save your key, and enter any vision model ID.
-- **LM Studio (local)** — Choose **LMStudio** (`localhost:1234/v1` by default) and click **Find loaded models**, or point to a trusted HTTPS `/v1` server.
+- **Local open-source models** — Choose **Ollama** (`:11434`), **LMStudio** (`:1234`), **vLLM** (`:8000`), or **Local server** (`:8080`, for `llama.cpp` / Unsloth / any OpenAI-compatible server), click **Find loaded models**, or enter any custom `http://localhost:<port>/v1` or trusted `https://.../v1` endpoint.
 
 ### Test your connection
 
@@ -68,7 +68,7 @@ Pick any one provider below (API usage may incur charges from your provider):
 - **Built-in voice** — Hold the microphone button to speak, or turn on **Hands-free** and say *"stop"* to cancel. Uses Windows' built-in speech recognizer.
 - **Optional OpenAI dictation** — Open **⚙ → OpenAI dictation** to record up to 60 seconds with your chosen microphone and transcribe via OpenAI before running.
 - **Keyboard shortcuts** — **Enter** or **Ctrl+Enter** to run (**Shift+Enter** for a new line), **Enter** / **Y** when **Approve once** is focused, **Ctrl+Space** for push-to-talk (toggle in Settings), and **Ctrl+Alt+F9** (or **Esc** twice) to stop immediately.
-- **System tray** — Minimize to stop and hide in the tray; double-click the tray icon to reopen.
+- **System tray, queue & notifications** — Minimize **Preview** or **Background** tasks to keep working in the tray with notifications when approval or input is needed (**Drive** stops on minimize for safety). Queue follow-up tasks while busy, view **History** to reuse past requests, set recurring **Preview-only** scheduled checks, and use **⚙ → Check for updates** for SHA-256-verified upgrades.
 
 ## How it works
 

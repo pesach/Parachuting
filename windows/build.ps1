@@ -116,4 +116,7 @@ $setup = Join-Path $release 'ParachutingSetup.exe'
 & $csc @common /define:INSTALLER ('/resource:' + $zip + ',Parachuting.zip') ('/out:' + $setup) $version (Join-Path $PSScriptRoot 'Setup.cs')
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
 Protect-ParachutingBinary $setup
-Get-FileHash -LiteralPath $zip,$setup | Select-Object Path,Hash
+$hashes = Get-FileHash -LiteralPath $zip,$setup -Algorithm SHA256
+$sums = Join-Path $release 'SHA256SUMS.txt'
+($hashes | ForEach-Object { $_.Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($_.Path) }) | Set-Content -LiteralPath $sums -Encoding Ascii
+$hashes | Select-Object Path,Hash

@@ -221,13 +221,22 @@
         <TextBlock Name="Pick" Text="Choose a window" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Muted}"/>
        </Grid>
       </DockPanel>
+      <Border Name="QueueBar" Visibility="Collapsed" Background="{DynamicResource Tile}" CornerRadius="9" Padding="8,6" Margin="0,8,0,0">
+       <StackPanel>
+        <DockPanel>
+         <Button Name="ClearQueue" DockPanel.Dock="Right" Content="Clear" FontSize="11" Padding="5,2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}"/>
+         <TextBlock Name="QueueSummary" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <StackPanel Name="QueueList" Margin="0,4,0,0"/>
+       </StackPanel>
+      </Border>
       <StackPanel Name="Options" Visibility="Collapsed" Margin="0,12,0,0">
        <Button Name="SetupHelp" Content="Setup guide" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" FontWeight="SemiBold" Margin="0,0,0,10"/>
        <TextBlock Text="Provider and vision model" FontWeight="SemiBold" Margin="0,0,0,6"/>
        <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" Style="{StaticResource SettingsField}" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
        <StackPanel Name="LocalServer" Visibility="Collapsed" Margin="0,6,0,0">
-        <CheckBox Name="Remote" Content="Use a custom HTTPS server" Foreground="{DynamicResource Ink}"/>
-        <TextBox Name="Endpoint" Style="{StaticResource SettingsField}" Visibility="Collapsed" MaxLength="256" AutomationProperties.Name="HTTPS server address ending in /v1"/>
+        <CheckBox Name="Remote" Content="Use a custom local or HTTPS server" Foreground="{DynamicResource Ink}"/>
+        <TextBox Name="Endpoint" Style="{StaticResource SettingsField}" Visibility="Collapsed" MaxLength="256" AutomationProperties.Name="Local http://localhost or remote https:// server address ending in /v1"/>
         <Button Name="Discover" Content="Find loaded models" Margin="0,4" Background="{DynamicResource Tile}"/>
         <ComboBox Name="Models" Visibility="Collapsed" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Discovered models">
          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate></ComboBox.ItemTemplate>
@@ -260,15 +269,44 @@
         <Button Name="Record" Content="Start recording" Background="{DynamicResource Tile}"/>
        </StackPanel>
        <Button Name="Hide" Content="Minimize to tray" Background="{DynamicResource Tile}" Margin="0,4"/>
+       <Border Background="{DynamicResource Rule}" Height="1" Margin="0,8"/>
+       <TextBlock Text="Scheduled checks (Preview only)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+       <TextBlock Text="Repeats the current request on the selected window in read-only Preview mode and notifies you." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6"/>
+       <DockPanel>
+        <Button Name="AddSchedule" DockPanel.Dock="Right" Content="Add schedule" Background="{DynamicResource Tile}" Margin="6,0,0,0"/>
+        <ComboBox Name="ScheduleInterval" AutomationProperties.Name="Schedule interval"/>
+       </DockPanel>
+       <StackPanel Name="ScheduleList" Margin="0,6,0,0"/>
+       <Border Background="{DynamicResource Rule}" Height="1" Margin="0,8"/>
+       <Button Name="CheckUpdates" Content="Check for updates" Background="{DynamicResource Tile}" Margin="0,2"/>
+       <Border Name="UpdateBanner" Visibility="Collapsed" Background="{DynamicResource Tile}" CornerRadius="9" Padding="8,6" Margin="0,4,0,0">
+        <StackPanel>
+         <TextBlock Name="UpdateInfo" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6"/>
+         <Button Name="InstallUpdate" Content="Download &amp; update" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" FontWeight="SemiBold"/>
+        </StackPanel>
+       </Border>
+       <Button Name="UninstallApp" Visibility="Collapsed" Content="Uninstall Parachuting" Foreground="{DynamicResource Danger}" Background="{DynamicResource Tile}" Margin="0,6,0,0"/>
       </StackPanel>
      </StackPanel>
      <DockPanel Name="AudioBar" Margin="15,10,15,0">
       <CheckBox Name="Hands" Content="Hands-free" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" FontSize="12"/>
-      <Button Name="ModelLink" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" FontSize="12" MaxWidth="223" Padding="0,3" ToolTip="Change provider or model" />
+      <Button Name="HistoryBtn" DockPanel.Dock="Right" Content="History" Foreground="{DynamicResource Muted}" FontSize="12" Padding="5,3" Margin="0,0,8,0" ToolTip="Show recent tasks"/>
+      <Button Name="ModelLink" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" FontSize="12" MaxWidth="175" Padding="0,3" ToolTip="Change provider or model" />
      </DockPanel>
+     <Border Name="HistoryPanel" Visibility="Collapsed" Background="{DynamicResource Tile}" CornerRadius="9" Margin="14,8,14,0" Padding="8,6">
+      <StackPanel>
+       <DockPanel>
+        <Button Name="ClearHistory" DockPanel.Dock="Right" Content="Clear" FontSize="11" Padding="5,2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}"/>
+        <TextBlock Text="Recent tasks" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+       </DockPanel>
+       <TextBlock Name="HistoryEmpty" Text="No tasks yet in this session." FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
+       <StackPanel Name="HistoryList" Margin="0,4,0,0"/>
+      </StackPanel>
+     </Border>
      <StackPanel Name="Review" Margin="14,0" Visibility="Collapsed">
       <ScrollViewer Name="Zoom" MaxHeight="270" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"><Image Name="Shot" MaxHeight="270" Stretch="Uniform" ToolTip="Click to enlarge or restore" Cursor="Hand"/></ScrollViewer>
       <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto"><TextBlock Name="Action" TextWrapping="Wrap" Margin="0,8"/></ScrollViewer>
+      <StackPanel Name="ChoiceButtons" Visibility="Collapsed" Margin="0,0,0,4"/>
       <Button Name="Allow" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" FontWeight="SemiBold" Content="Approve once"/>
      </StackPanel>
      <Border BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="14,12,14,6">

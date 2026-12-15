@@ -134,3 +134,50 @@ def test_windows_audio_cap_keeps_audio_and_waits_for_consent(monkeypatch, capsys
     assert reply == {"text": "hello from cap"}
     assert captured["rate"] == 16000
     assert captured["len"] >= 16000 * 2 * 60
+
+
+def test_plan_command_ask_valid_and_invalid():
+    ok = windows.plan_command('ask "Which file?" ["Report A", "Report B"]', "Drive", "pixels", 800, 600, 800, 600)
+    assert ok == {"op": "ask", "text": "Which file?", "choices": ["Report A", "Report B"], "x": 0, "y": 0, "amount": 0}
+    # Fewer than 2 choices rejected
+    assert "error" in windows.plan_command('ask "Pick one?" ["Only one"]', "Drive", "pixels", 800, 600, 800, 600)
+    # More than 5 choices rejected
+    assert "error" in windows.plan_command('ask "Pick?" ["1","2","3","4","5","6"]', "Drive", "pixels", 800, 600, 800, 600)
+    # Invisible Unicode bidi override rejected
+    assert "error" in windows.plan_command('ask "Pick \u202eone?" ["A", "B"]', "Drive", "pixels", 800, 600, 800, 600)
+    assert "error" in windows.plan_command('ask "Pick?" ["A", "B\u200b"]', "Drive", "pixels", 800, 600, 800, 600)
+
+
+def test_step_local_open_source_providers_validation():
+    import asyncio
+    for vendor in ("lmstudio", "ollama", "vllm", "openai-compatible"):
+        res = asyncio.run(windows.step({
+            "spec": f"{vendor}:qwen2.5vl-cloud",
+            "mode": "Preview",
+            "jpeg": "",
+            "request": "What is shown?",
+            "controls": "",
+            "history": [],
+        }))
+        assert res == {"error": "Select a locally installed vision model."}
+        bad_ep = asyncio.run(windows.step({
+            "spec": f"{vendor}:qwen2.5vl:7b",
+            "endpoint": "http://example.com/v1",
+            "mode": "Preview",
+            "jpeg": "",
+            "request": "What is shown?",
+            "controls": "",
+            "history": [],
+        }))
+        assert bad_ep == {"error": "Use a localhost http:// or remote https:// model server URL ending in /v1."}
+        # Loopback http://localhost:<port>/v1 is allowed (still rejects "cloud" model name locally)
+        loopback_ep = asyncio.run(windows.step({
+            "spec": f"{vendor}:qwen2.5vl-cloud",
+            "endpoint": "http://localhost:8080/v1",
+            "mode": "Preview",
+            "jpeg": "",
+            "request": "What is shown?",
+            "controls": "",
+            "history": [],
+        }))
+        assert loopback_ep == {"error": "Select a locally installed vision model."}
