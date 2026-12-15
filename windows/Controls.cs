@@ -40,6 +40,8 @@ public static class Desktop
     [DllImport("user32")] static extern uint SendInput(uint n, Input[] events, int size);
     [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out int value, int size);
 
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out Rect value, int size);
+
     sealed class Pixels : IDisposable
     {
         readonly IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -127,6 +129,12 @@ public static class Desktop
         return t;
     }
 
+    /// Compare by reference before and after refreshing the list to detect a reused handle.
+    public static object Identity(long hwnd)
+    {
+        return Lookup(new IntPtr(hwnd));
+    }
+
     static Rect Bounds(IntPtr h)
     {
         Rect r;
@@ -142,6 +150,31 @@ public static class Desktop
         Require(Lookup(h) == t && Bounds(h).Equals(frame), "Target moved or changed. Capture again.");
     }
 
+    // PrintWindow paints the full GetWindowRect, including invisible resize margins.
+    // Keep that coordinate origin but never dispatch into a DWM-only margin.
+    static bool InVisibleFrame(IntPtr h, Point p)
+    {
+        Rect visible;
+        return DwmGetWindowAttribute(h, 9, out visible, Marshal.SizeOf(typeof(Rect))) == 0 &&
+            p.X >= visible.Left && p.X < visible.Right && p.Y >= visible.Top && p.Y < visible.Bottom;
+    }
+
+    static bool Print(IntPtr h, Bitmap bitmap, int flags)
+    {
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            g.Clear(Color.Black);
+            var dc = g.GetHdc();
+            try { if (!PrintWindow(h, dc, flags)) return false; }
+            finally { g.ReleaseHdc(dc); }
+        }
+        // A solid canvas can be valid. A wholly black frame is ambiguous.
+        for (int y=0; y<bitmap.Height; y+=Math.Max(1,bitmap.Height/64))
+            for (int x=0; x<bitmap.Width; x+=Math.Max(1,bitmap.Width/64))
+                if (bitmap.GetPixel(x,y).ToArgb() != Color.Black.ToArgb()) return true;
+        return false;
+    }
+
     /// Returns only the selected window as base64 JPEG, never the desktop behind it.
     public static string Capture(long hwnd)
     {
@@ -154,18 +187,8 @@ public static class Desktop
             using (var bmp = new Bitmap(r.Right-r.Left, r.Bottom-r.Top, PixelFormat.Format24bppRgb))
             using (var stream = new MemoryStream())
             {
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    var dc = g.GetHdc();
-                    try { Require(PrintWindow(h, dc, 2), "Window capture was refused."); }
-                    finally { g.ReleaseHdc(dc); }
-                }
-                bool visible = false;
-                int first = bmp.GetPixel(0,0).ToArgb();
-                for (int y=0; y<bmp.Height && !visible; y+=Math.Max(1,bmp.Height/64))
-                    for (int x=0; x<bmp.Width; x+=Math.Max(1,bmp.Width/64))
-                        if (bmp.GetPixel(x,y).ToArgb() != first) { visible = true; break; }
-                Require(visible, "Window capture is blank. Try a different window.");
+                Require(Print(h,bmp,2) || Print(h,bmp,0),
+                    "Window capture was refused or returned a black frame. Try a different window.");
                 bmp.Save(stream, ImageFormat.Jpeg);
                 Check(h, t, r);
                 lock (Sync)
@@ -176,6 +199,49 @@ public static class Desktop
                 }
                 return Convert.ToBase64String(stream.ToArray());
             }
+        }
+    }
+
+    // A cursor blink or clock elsewhere may change the JPEG. Keep an exact
+    // 129px square at the approved point, and allow very little global drift.
+    public static bool Matches(string before, string after, int x, int y, bool hasPoint)
+    {
+        if (String.IsNullOrEmpty(before) || String.IsNullOrEmpty(after)) return false;
+        if (before == after) return true;
+        if (!hasPoint) return false;
+        using (var a = new MemoryStream(Convert.FromBase64String(before)))
+        using (var b = new MemoryStream(Convert.FromBase64String(after)))
+        using (var first = new Bitmap(a))
+        using (var last = new Bitmap(b))
+        {
+            int w = first.Width, h = first.Height;
+            if (first.Size != last.Size || x<0 || x>=w || y<0 || y>=h) return false;
+            var area = new Rectangle(0,0,w,h);
+            var left = first.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
+            var right = last.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
+            try
+            {
+                var rowA = new byte[3*w];
+                var rowB = new byte[3*w];
+                int changed = 0;
+                long total = 0;
+                for (int j=0; j<h; ++j)
+                {
+                    Marshal.Copy(IntPtr.Add(left.Scan0,j*left.Stride),rowA,0,rowA.Length);
+                    Marshal.Copy(IntPtr.Add(right.Scan0,j*right.Stride),rowB,0,rowB.Length);
+                    for (int i=0; i<rowA.Length; i+=3)
+                    {
+                        int delta = Math.Abs(rowA[i]-rowB[i]) + Math.Abs(rowA[i+1]-rowB[i+1]) +
+                            Math.Abs(rowA[i+2]-rowB[i+2]);
+                        if (delta == 0) continue;
+                        if (Math.Abs(i/3-x)<=64 && Math.Abs(j-y)<=64) return false;
+                        total += delta;
+                        if (total > 3L*w*h/10 || (delta>24 && ++changed>Math.Min(1024,w*h/500))) return false;
+                    }
+                }
+                return true;
+            }
+            finally { first.UnlockBits(left); last.UnlockBits(right); }
         }
     }
 
@@ -204,8 +270,8 @@ public static class Desktop
     }
 
     // Walk only the chosen subtree. FromPoint would instead return an overlapping application.
-    static AutomationElement Walk(AutomationElement parent, System.Windows.Point? point,
-        StringBuilder names, Rect r, int depth, ref int budget, bool editOnly = false)
+    static AutomationElement Walk(AutomationElement parent, System.Windows.Point point,
+        int depth, ref int budget, bool editOnly = false)
     {
         if (editOnly) Require(depth < 32 && budget > 0, "Cannot resolve a unique edit field.");
         if (depth >= 32 || budget <= 0) return null;
@@ -218,38 +284,15 @@ public static class Desktop
             var info = e.Current;
             if (info.IsOffscreen) continue;
             var box = info.BoundingRectangle;
-            if (point.HasValue && !box.Contains(point.Value)) continue;
-            if (info.IsPassword)
-            {
-                Require(!point.HasValue,"Password controls are excluded.");
-                continue;
-            }
-            if (names != null && info.ControlType == ControlType.Edit)
-            {
-                // Some providers expose the text as Name or on children of the edit.
-                if (!box.IsEmpty && info.IsEnabled)
-                    names.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
-                        "edit ({0:0},{1:0}) text field\n", box.X+box.Width/2-r.Left, box.Y+box.Height/2-r.Top);
-                continue;
-            }
-            if (names != null && !box.IsEmpty &&
-                info.ControlType != ControlType.Document && info.ControlType != ControlType.Text)
-            {
-                string name = info.Name;
-                if (!String.IsNullOrWhiteSpace(name))
-                {
-                    name = name.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');
-                    names.AppendFormat("{0} ({1:0},{2:0}) {3}\n", info.LocalizedControlType,
-                        box.X+box.Width/2-r.Left, box.Y+box.Height/2-r.Top, name.Substring(0, Math.Min(120,name.Length)));
-                }
-            }
+            if (!box.Contains(point)) continue;
+            Require(!info.IsPassword,"Password controls are excluded.");
             if (editOnly)
             {
                 // A second overlapping branch makes the intended field ambiguous.
                 Require(!hit && info.IsEnabled, "Overlapping or disabled controls at this point.");
                 hit = true;
             }
-            var child = Walk(e, point, names, r, depth+1, ref budget, editOnly);
+            var child = Walk(e, point, depth+1, ref budget, editOnly);
             if (editOnly)
             {
                 if (info.ControlType == ControlType.Edit)
@@ -259,7 +302,7 @@ public static class Desktop
                 }
                 else edit = child;
             }
-            else if (point.HasValue) return child ?? e;
+            else return child ?? e;
         }
         return edit;
     }
@@ -273,10 +316,40 @@ public static class Desktop
             var t = Lookup(h);
             Rect r = Current(h,t,false);
             var names = new StringBuilder();
-            int budget = 160;
-            Walk(AutomationElement.FromHandle(h), null, names, r, 0, ref budget);
+            var other = new StringBuilder();
+            var queue = new Queue<AutomationElement>();
+            var walker = TreeWalker.ControlViewWalker;
+            queue.Enqueue(AutomationElement.FromHandle(h));
+            // A deep toolbar must not consume the entire budget before reaching document controls.
+            int budget = 640;
+            while (budget>0 && queue.Count>0)
+            {
+                var parent = queue.Dequeue();
+                for (var e=walker.GetFirstChild(parent); e!=null && budget>0; e=walker.GetNextSibling(e))
+                {
+                    --budget;
+                    var info = e.Current;
+                    if (info.IsOffscreen || info.IsPassword) continue;
+                    var kind = info.ControlType;
+                    // UIA providers can expose edit contents as Name or on descendants.
+                    bool edit = kind == ControlType.Edit;
+                    if (!edit) queue.Enqueue(e);
+                    if (kind == ControlType.Document || kind == ControlType.Text || !info.IsEnabled) continue;
+                    var box = info.BoundingRectangle;
+                    if (box.IsEmpty || box.Width<=0 || box.Height<=0) continue;
+                    string label = edit ? "text field" : info.Name;
+                    if (String.IsNullOrWhiteSpace(label)) continue;
+                    label = label.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');
+                    bool interactive = edit || kind == ControlType.Button || kind == ControlType.CheckBox ||
+                        kind == ControlType.ComboBox || kind == ControlType.TabItem || kind == ControlType.MenuItem ||
+                        kind == ControlType.Hyperlink || kind == ControlType.RadioButton || kind == ControlType.TreeItem;
+                    (interactive ? names : other).AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
+                        "{0} ({1:0},{2:0}) {3}\n", edit ? "edit" : info.LocalizedControlType,
+                        box.X+box.Width/2-r.Left, box.Y+box.Height/2-r.Top, label.Substring(0,Math.Min(120,label.Length)));
+                }
+            }
             Check(h,t,r);
-            return names.ToString();
+            return names.Append(other).ToString();
         }
     }
 
@@ -322,26 +395,49 @@ public static class Desktop
         throw new InvalidOperationException("Focus a control in the selected window first.");
     }
 
+    static void ValidateAction(AutomationElement e, AutomationElement root, System.Windows.Point point)
+    {
+        var ancestor = e;
+        int remaining = 32;
+        while (ancestor != null && remaining-- > 0 && !Automation.Compare(ancestor,root))
+        {
+            Require(!ancestor.Current.IsPassword,"Password controls are excluded.");
+            ancestor = TreeWalker.ControlViewWalker.GetParent(ancestor);
+        }
+        Require(ancestor != null && Automation.Compare(ancestor,root), "Control left the selected window.");
+        var current = e.Current;
+        Require(current.IsEnabled && !current.IsPassword && !current.IsOffscreen &&
+            current.BoundingRectangle.Contains(point), "Control changed before action.");
+    }
+
     static string Background(IntPtr h, Target t, Rect r, string op, Point p, string text, int amount, System.Threading.CancellationToken token)
     {
         var root = AutomationElement.FromHandle(h);
         var walker = TreeWalker.ControlViewWalker;
-        int budget = 500;
+        int budget = 640;
         var point = new System.Windows.Point(p.X,p.Y);
-        var e = Walk(root, point, null, r, 0, ref budget, op == "type");
+        var e = Walk(root, point, 0, ref budget, op == "type");
         Require(e != null && budget > 0, "Could not locate a safe control at this point.");
         for (; e != null; e=walker.GetParent(e))
         {
             bool atRoot = Automation.Compare(e, root);
-            if (atRoot && op != "scroll") break;
+            bool scrolling = op=="scroll" || op=="hscroll";
+            if (atRoot && !scrolling) break;
             Require(e.Current.IsEnabled && !e.Current.IsPassword, "Control disabled or protected.");
             object action;
-            if (op == "click")
+            bool disclosure = op=="expand" || op=="collapse";
+            if (op=="click" || disclosure)
             {
                 var kind = e.Current.ControlType;
                 // A selectable item may also offer Invoke, which can open it instead of selecting it.
                 var pattern = InvokePattern.Pattern;
-                if (kind == ControlType.CheckBox || (kind == ControlType.Button &&
+                if (disclosure)
+                {
+                    if (kind != ControlType.ComboBox && kind != ControlType.TreeItem &&
+                        kind != ControlType.MenuItem) continue;
+                    pattern = ExpandCollapsePattern.Pattern;
+                }
+                else if (kind == ControlType.CheckBox || (kind == ControlType.Button &&
                     e.TryGetCurrentPattern(TogglePattern.Pattern, out action)))
                     pattern = TogglePattern.Pattern;
                 else if (kind == ControlType.RadioButton || kind == ControlType.TabItem ||
@@ -350,16 +446,19 @@ public static class Desktop
 
                 if (e.TryGetCurrentPattern(pattern, out action))
                 {
-                    var ancestor = e;
-                    int remaining = 32;
-                    while (ancestor != null && remaining-- > 0 && !Automation.Compare(ancestor,root))
-                        ancestor = walker.GetParent(ancestor);
-                    Require(ancestor != null && Automation.Compare(ancestor,root), "Control left the selected window.");
-                    var current = e.Current;
-                    Require(current.ControlType == kind && current.IsEnabled && !current.IsPassword &&
-                        !current.IsOffscreen && current.BoundingRectangle.Contains(point), "Control changed before click.");
+                    ValidateAction(e,root,point);
+                    Require(e.Current.ControlType == kind, "Control type changed before action.");
                     Check(h,t,r);
                     token.ThrowIfCancellationRequested();
+                    if (pattern == ExpandCollapsePattern.Pattern)
+                    {
+                        var element = (ExpandCollapsePattern)action;
+                        var state = element.Current.ExpandCollapseState;
+                        Require(state != ExpandCollapseState.LeafNode, "This control cannot expand.");
+                        if (op=="expand" && state!=ExpandCollapseState.Expanded) element.Expand();
+                        if (op=="collapse" && state!=ExpandCollapseState.Collapsed) element.Collapse();
+                        return "Requested " + op + ".";
+                    }
                     if (pattern == TogglePattern.Pattern)
                     {
                         ((TogglePattern)action).Toggle();
@@ -373,27 +472,33 @@ public static class Desktop
                     ((InvokePattern)action).Invoke();
                     return "Invoked control.";
                 }
-                Require(pattern == InvokePattern.Pattern, "This control does not support background selection or toggling.");
+                Require(pattern == InvokePattern.Pattern, "This control does not support the requested background action.");
             }
-            if (op == "scroll" && e.TryGetCurrentPattern(ScrollPattern.Pattern, out action))
+            if (scrolling && e.TryGetCurrentPattern(ScrollPattern.Pattern, out action))
             {
                 var scroll = (ScrollPattern)action;
-                Require(scroll.Current.VerticallyScrollable, "Control cannot scroll vertically.");
+                bool horizontal = op=="hscroll";
+                if (!(horizontal ? scroll.Current.HorizontallyScrollable : scroll.Current.VerticallyScrollable))
+                {
+                    if (atRoot) break;
+                    continue;
+                }
+                var step = (amount>0)==horizontal ? ScrollAmount.SmallIncrement : ScrollAmount.SmallDecrement;
                 for (int i=0;i<Math.Abs(amount);++i)
                 {
+                    ValidateAction(e,root,point);
                     Check(h,t,r);
                     token.ThrowIfCancellationRequested();
-                    scroll.Scroll(ScrollAmount.NoAmount, amount>0 ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement);
+                    scroll.Scroll(horizontal ? step : ScrollAmount.NoAmount, horizontal ? ScrollAmount.NoAmount : step);
                 }
-                return "Requested vertical scroll.";
+                return horizontal ? "Requested horizontal scroll." : "Requested vertical scroll.";
             }
             if (op == "type")
             {
                 Require(e.TryGetCurrentPattern(ValuePattern.Pattern, out action), "No writable field at this point.");
                 var value = (ValuePattern)action;
-                var current = e.Current;
-                Require(current.ControlType == ControlType.Edit && current.IsEnabled && !current.IsOffscreen &&
-                    !current.IsPassword && current.BoundingRectangle.Contains(point) && !value.Current.IsReadOnly,
+                ValidateAction(e,root,point);
+                Require(e.Current.ControlType == ControlType.Edit && !value.Current.IsReadOnly,
                     "The selected edit field changed or is not writable.");
                 Check(h,t,r);
                 token.ThrowIfCancellationRequested();
@@ -434,7 +539,7 @@ public static class Desktop
         else
         {
             Require(Keys.TryGetValue(name,out key), "Unsupported key.");
-            Require(modifier == 0 || name == "left" || name == "right" || name == "home" || name == "end",
+            Require(modifier == 0 || (modifier == 16 && name == "tab") || name == "left" || name == "right" || name == "home" || name == "end",
                 "Unsupported shortcut.");
         }
         int flags = key>=33 && key<=46 ? 1 : 0;
@@ -460,15 +565,55 @@ public static class Desktop
             "Windows rejected input or accepted only part of it. Check the target before retrying.");
     }
 
+    static void CheckPointer(IntPtr h, Point point)
+    {
+        Point cursor;
+        Require(GetCursorPos(out cursor) && Math.Abs(cursor.X-point.X)<=1 && Math.Abs(cursor.Y-point.Y)<=1 &&
+            InVisibleFrame(h,cursor) && GetAncestor(WindowFromPoint(cursor),2)==h && WindowFromPoint(cursor)==WindowFromPoint(point),
+            "The pointer moved or another window covered this point.");
+    }
+
+    static Input Move(IntPtr h, Point point)
+    {
+        int dx=point.X-GetSystemMetrics(76), dy=point.Y-GetSystemMetrics(77);
+        int w=GetSystemMetrics(78), ht=GetSystemMetrics(79);
+        Require(dx>=0 && dx<w && dy>=0 && dy<ht && GetAncestor(WindowFromPoint(point),2)==h,
+            "The point is off screen or covered by another window.");
+        return Pointer(0xC001,(int)((dx+0.5)*65536/w),(int)((dy+0.5)*65536/ht),0);
+    }
+
+    // Preflight every point on the approved straight line. Send the drag in one
+    // batch so a cancellation cannot leave the button down between events.
+    static Input[] Drag(IntPtr h, Point start, Point end, System.Threading.CancellationToken token)
+    {
+        int dx=end.X-start.X, dy=end.Y-start.Y;
+        int steps=Math.Max(Math.Abs(dx),Math.Abs(dy));
+        Require(steps>0 && steps<=2048 && InVisibleFrame(h,end), "Drag outside visible frame or too long.");
+        var events=new Input[steps+2];
+        events[0]=Pointer(2,0,0,0);
+        for(int i=1;i<=steps;++i)
+        {
+            token.ThrowIfCancellationRequested();
+            var point=new Point(start.X+(int)Math.Round(dx*(double)i/steps),start.Y+(int)Math.Round(dy*(double)i/steps));
+            events[i]=Move(h,point);
+        }
+        events[steps+1]=Pointer(4,0,0,0);
+        return events;
+    }
+
     /// Consumes one captured frame per approved action. Coordinates are physical window pixels.
     /// Background type replaces only the unique writable edit at the approved point. Drive type inserts Unicode at the caret.
-    public static string Execute(long hwnd, string mode, string op, int x, int y, string text, int amount, System.Threading.CancellationToken token)
+    public static string Execute(long hwnd, string mode, string op, int x, int y, string text, int amount, System.Threading.CancellationToken token, int endX=-1, int endY=-1)
     {
         using (new Pixels())
         {
             Require(mode=="Background" || mode=="Drive", "Live control is disabled.");
-            Require(op=="click" || op=="scroll" || op=="type" || op=="key", "Unsupported operation.");
-            if (op=="scroll") Require(amount!=0 && amount>=-20 && amount<=20, "Invalid scroll amount.");
+            bool scrolling = op=="scroll" || op=="hscroll";
+            bool pointer = scrolling || op=="click" ||
+                (mode=="Drive" && (op=="move" || op=="right" || op=="double" || op=="drag")) ||
+                (mode=="Background" && (op=="expand" || op=="collapse"));
+            Require(pointer || op=="type" || op=="key", "Unsupported operation.");
+            if (scrolling) Require(amount!=0 && amount>=-20 && amount<=20, "Invalid scroll amount.");
             if (op=="type")
             {
                 Require(!String.IsNullOrEmpty(text) && text.Length<=2000, "Invalid text length.");
@@ -479,26 +624,29 @@ public static class Desktop
             var h = new IntPtr(hwnd);
             Target t = Lookup(h);
             Rect r = Current(h,t,true);
-            bool mouse = op=="click" || op=="scroll";
-            if (mouse || (mode=="Background" && op=="type")) Require(x>=0 && y>=0 && x<r.Right-r.Left && y<r.Bottom-r.Top, "Point outside selected window.");
+            if (op=="drag") Require(endX>=0 && endY>=0 && endX<r.Right-r.Left && endY<r.Bottom-r.Top,
+                "Drag endpoint outside selected window.");
             var p = new Point(r.Left+x, r.Top+y);
+            if (pointer || mode=="Background")
+                Require(x>=0 && y>=0 && x<r.Right-r.Left && y<r.Bottom-r.Top && InVisibleFrame(h,p),
+                    "Point outside visible window.");
             if (mode=="Background") return Background(h,t,r,op,p,text,amount,token);
 
             token.ThrowIfCancellationRequested();
             if (GetForegroundWindow()!=h) Require(SetForegroundWindow(h), "Bring the selected window to the front.");
-            if (mouse)
+            if (pointer)
             {
-                int dx=p.X-GetSystemMetrics(76), dy=p.Y-GetSystemMetrics(77);
-                int w=GetSystemMetrics(78), ht=GetSystemMetrics(79);
-                Require(dx>=0 && dx<w && dy>=0 && dy<ht && GetAncestor(WindowFromPoint(p),2)==h,
-                    "The point is off screen or covered by another window.");
-                int nx=(int)((dx+0.5)*65536/w), ny=(int)((dy+0.5)*65536/ht);
-                Send(h,t,r,token,new [] {Pointer(0xC001,nx,ny,0)});
-                Point cursor;
-                Require(GetCursorPos(out cursor) && cursor==p && GetAncestor(WindowFromPoint(p),2)==h,
-                    "The pointer moved or another window covered this point.");
-                Send(h,t,r,token,op=="click" ? new [] {Pointer(2,0,0,0),Pointer(4,0,0,0)}
-                    : new [] {Pointer(0x0800,0,0,amount*120)});
+                Send(h,t,r,token,new [] {Move(h,p)});
+                CheckPointer(h,p);
+                if (op=="move") return "Moved pointer to selected window.";
+                Input[] events;
+                if (op=="drag") events=Drag(h,p,new Point(r.Left+endX,r.Top+endY),token);
+                else if (scrolling) events=new [] {Pointer(op=="hscroll" ? 0x1000 : 0x0800,0,0,amount*120)};
+                else if (op=="right") events=new [] {Pointer(8,0,0,0),Pointer(16,0,0,0)};
+                else if (op=="double") events=new [] {Pointer(2,0,0,0),Pointer(4,0,0,0),Pointer(2,0,0,0),Pointer(4,0,0,0)};
+                else events=new [] {Pointer(2,0,0,0),Pointer(4,0,0,0)};
+                CheckPointer(h,p);
+                Send(h,t,r,token,events);
             }
             else
             {
