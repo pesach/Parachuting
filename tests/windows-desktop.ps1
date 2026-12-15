@@ -27,11 +27,18 @@ try {
         $box.IsChecked = $false
         if ($box.Template.FindName('Tick',$box).Visibility -ne 'Collapsed') { throw ('Stale check on ' + $name) }
     }
-    if (!$panel.FindName('ProviderVariable').IsReadOnly) { throw 'Guide field should not accept credentials' }
     if ($panel.FindName('Welcome').Visibility -ne 'Collapsed') { throw 'Inactive setup must be hidden' }
-    foreach ($name in 'ChooseOpenAI','ChooseClaude','ChooseGemini','UseProvider','TourRead','SetupHelp') {
+    foreach ($name in 'ChooseOpenAI','ChooseClaude','ChooseGemini','OpenProviderSite','GuideApiKey','GuideSaveKey','GuideRemoveKey','UseProvider','TourRead','SetupHelp','ApiKeySection','SettingsApiKey','SettingsSaveKey','SettingsRemoveKey') {
         if (!$panel.FindName($name)) { throw ('Missing setup control ' + $name) }
     }
+    $testCred = 'PARACHUTING_TEST_KEY_' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+    try {
+        [Credentials]::Save($testCred, 'test-secret-value')
+        if ([Credentials]::Read($testCred) -ne 'test-secret-value') { throw 'Credential round-trip failed' }
+        if ([Credentials]::Source($testCred) -ne 'credential') { throw 'Credential source mismatch' }
+        [void][Credentials]::Delete($testCred)
+        if ($null -ne [Credentials]::Read($testCred)) { throw 'Credential delete failed' }
+    } finally { [void][Credentials]::Delete($testCred) }
     $mode = $panel.FindName('Modes')
     if ($mode.Children.Count -ne 3) { throw 'Mode selection missing' }
     $path = Join-Path $PSScriptRoot '..\assets\desktop.png'

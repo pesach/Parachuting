@@ -124,8 +124,8 @@ async def step(data):
         if not data.get("endpoint") and "cloud" in model.lower():
             return {"error": "Select a locally installed vision model."}
     elif vendor != "codex" and not cfg.api_key(vendor):
-        if vendor in {"openai", "anthropic", "gemini"}:
-            return {"error": "Open Settings and choose Setup guide to see how to connect your provider."}
+        if vendor in {"openai", "anthropic", "gemini", "openrouter"}:
+            return {"error": "Add your API key in Settings (or Setup guide) to connect this provider."}
         return {"error": "Set " + cfg.key_envs[vendor][0] + " and reopen Parachuting."}
     with Image.open(BytesIO(base64.b64decode(data["jpeg"], validate=True))) as im:
         w, h = im.size

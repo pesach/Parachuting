@@ -44,6 +44,20 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="SettingsSecret" TargetType="PasswordBox">
+   <Setter Property="Background" Value="{DynamicResource Tile}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="Padding" Value="9,5"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
+    <Border Name="Field" CornerRadius="{StaticResource FieldCorners}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" Background="{TemplateBinding Background}">
+     <ScrollViewer Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="CheckBox">
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -160,11 +174,18 @@
         <Button Name="ChooseClaude" Content="Claude"/>
         <Button Name="ChooseGemini" Content="Gemini"/>
        </UniformGrid>
-       <TextBlock Text="Copy this address into your browser and create an API key. Your provider may charge for use." TextWrapping="Wrap" Margin="0,8,0,4"/>
-       <TextBox Name="ProviderSite" IsReadOnly="True" Style="{StaticResource SettingsField}" AutomationProperties.Name="Provider website"/>
-       <TextBlock Text="Search Start for “Edit environment variables for your account”. Under User variables, choose New. Use this name and paste the key as the value." TextWrapping="Wrap" Margin="0,8,0,4"/>
-       <TextBox Name="ProviderVariable" IsReadOnly="True" Style="{StaticResource SettingsField}" AutomationProperties.Name="Windows variable name"/>
-       <TextBlock Text="Click OK in both dialogs. Confirm your choice below, then exit Parachuting and reopen it." TextWrapping="Wrap" Margin="0,8,0,5"/>
+       <TextBlock Text="1. Create an API key on your provider's site (usage may incur charges)." TextWrapping="Wrap" Margin="0,8,0,4"/>
+       <DockPanel>
+        <Button Name="OpenProviderSite" DockPanel.Dock="Right" Content="Open" Background="{DynamicResource Tile}" Margin="6,0,0,0"/>
+        <TextBox Name="ProviderSite" IsReadOnly="True" Style="{StaticResource SettingsField}" AutomationProperties.Name="Provider website"/>
+       </DockPanel>
+       <TextBlock Text="2. Paste your API key below. It is saved encrypted in Windows Credential Manager for this account." TextWrapping="Wrap" Margin="0,8,0,4"/>
+       <PasswordBox Name="GuideApiKey" Style="{StaticResource SettingsSecret}" MaxLength="512" AutomationProperties.Name="Provider API key"/>
+       <DockPanel Margin="0,6,0,0">
+        <Button Name="GuideRemoveKey" DockPanel.Dock="Right" Content="Remove" Background="{DynamicResource Tile}" Margin="6,0,0,0"/>
+        <Button Name="GuideSaveKey" Content="Save key" Background="{DynamicResource Tile}" FontWeight="SemiBold"/>
+       </DockPanel>
+       <TextBlock Name="GuideKeyStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,5,0,6"/>
        <Button Name="UseProvider" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}"/>
       </StackPanel>
       <Button Name="SkipSetup" Content="Go to Parachuting" Margin="0,6,0,0"/>
@@ -211,6 +232,14 @@
         <ComboBox Name="Models" Visibility="Collapsed" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Discovered models">
          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate></ComboBox.ItemTemplate>
         </ComboBox>
+       </StackPanel>
+       <StackPanel Name="ApiKeySection" Visibility="Collapsed" Margin="0,8,0,0">
+        <TextBlock Name="SettingsKeyStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4"/>
+        <PasswordBox Name="SettingsApiKey" Style="{StaticResource SettingsSecret}" MaxLength="512" AutomationProperties.Name="API key"/>
+        <DockPanel Margin="0,5,0,0">
+         <Button Name="SettingsRemoveKey" DockPanel.Dock="Right" Content="Remove" Background="{DynamicResource Tile}" Margin="6,0,0,0"/>
+         <Button Name="SettingsSaveKey" Content="Save key" Background="{DynamicResource Tile}" FontWeight="SemiBold"/>
+        </DockPanel>
        </StackPanel>
        <DockPanel Margin="0,8,0,0">
         <TextBlock Text="Maximum approved steps" VerticalAlignment="Center"/>

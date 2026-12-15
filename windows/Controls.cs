@@ -371,7 +371,7 @@ public static class Desktop
             {
                 var info=button.Current;
                 if(info.IsOffscreen || info.IsPassword ||
-                   !String.Equals(info.Name.Trim(),name,StringComparison.OrdinalIgnoreCase)) continue;
+                   !String.Equals((info.Name ?? "").Trim(),name,StringComparison.OrdinalIgnoreCase)) continue;
                 Require(found==null,"Multiple buttons have that name. Specify the surrounding controls.");
                 Require(info.IsEnabled,"The requested button is disabled.");
                 var box=info.BoundingRectangle;

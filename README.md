@@ -1,91 +1,82 @@
 ![Parachuting, a voice and screen assistant for Windows](assets/banner.png)
 
 <h1 align="center">Parachuting for Windows</h1>
-<p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Connect OpenAI, Claude or Gemini. Talk to the window you choose.</p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.7/ParachutingSetup.exe"><strong>Download for Windows</strong></a> ·
-  <a href="#first-flight">First flight</a> ·
-  <a href="#connect-openai-claude-or-gemini">Connect a provider</a> ·
+  <strong>Talk, it clicks.</strong><br>
+  A free, open-source Windows alternative to OpenAI Skydive.<br>
+  Use OpenAI, Claude, Gemini, OpenRouter, Codex CLI, or LM Studio with any window you choose.
+</p>
+<p align="center">
+  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.6">Download</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#connect-a-model">Connect a model</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
 
-<img align="right" width="340" src="assets/desktop.png" alt="Native Windows panel with the microphone off, Codex CLI selected and Preview active">
+<img align="right" width="340" src="assets/desktop.png" alt="Parachuting native Windows panel">
 
-Choose an open window. Press and hold the orange microphone or type a request. Parachuting captures that window. It can match a named button locally or ask your chosen model to propose the next step.
+Pick an open window, hold the orange microphone (or type a request), and Parachuting looks at that window to answer questions or propose the next click.
 
-Try asking **“Where do I change the font?”** or **“Which option is selected?”** You can get an answer without giving the model control. If it proposes a click, look for the red ring on the captured window.
+Start by asking **“Where do I change the font?”** or **“Which option is selected?”** — no clicks needed. When it proposes an action, you'll see a red ring on the target before anything happens.
 
-### Three ways to fly
+### Three modes
 
-**Preview** starts here. See one proposed step or read an answer. No mouse or keyboard input.
-
-**Background** asks the app's Windows accessibility controls to do the work. Your pointer stays put. Unsupported controls stop the task.
-
-**Drive** brings the window forward and uses your real mouse and keyboard. Review each step before it runs.
+- **Preview** *(default)* — Shows the proposed action or answer without touching your mouse or keyboard.
+- **Background** — Uses Windows accessibility controls behind the scenes so your cursor stays free. Stops if a control isn't supported.
+- **Drive** — Brings the window forward and uses your real mouse and keyboard, asking you to approve each step.
 
 <br clear="right">
 
-## First flight
+## Quick start
 
-<img align="right" width="300" src="assets/first-preview.png" alt="First-run guide with a window picker and a Find buttons in this window button">
+1. **Install** — Download the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.6/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.6/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
+2. **Try it right away** — On first launch, the built-in tour lets you inspect buttons in any open window (like Calculator) with no account or API key required.
+3. **Connect a model** — Pick one provider below, paste your API key in Parachuting, and try a request in **Preview**.
+4. **Go live when ready** — Switch to **Background** or **Drive**, review each step with **Approve once**, and stop anytime with **Stop**, **Esc twice**, or **Ctrl+Alt+F9**.
 
-**[Download Parachuting for Windows](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.7/ParachutingSetup.exe)**
+## Connect a model
 
-1. Open **ParachutingSetup.exe** from Downloads. Choose **Install**, then **Open Parachuting**. If you already have a copy, close it first and choose **Update**.
-2. Open **Calculator** from the Windows Start menu. In Parachuting, click **Refresh** and choose **Calculator**.
-3. Select **Find buttons in this window**. Pick one of the names that appears. A red ring shows where the click would land. Nothing is clicked or sent online.
-4. Choose **Back to setup**. You can [connect OpenAI, Claude or Gemini](#connect-openai-claude-or-gemini), or choose **Go to Parachuting** if you already use Codex CLI.
+Pick any one provider below (API usage may incur charges from your provider):
 
-The tour works without an account. To repeat it anytime, open **⚙ → Setup guide**.
-
-<br clear="right">
-
-**Before installing** · Windows x64 and .NET Framework 4.8 are required. This preview is unsigned. Python is included. For a portable copy, [download the ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.7/Parachuting-Windows-x64.zip), extract the entire folder and open **Parachuting.exe**. [Upgrade and uninstall help](windows/PACKAGING.md).
-
-## Connect OpenAI, Claude or Gemini
-
-**Pick one provider.** The three options below work with an API key. You don’t need to install Codex CLI.
-
-| Get an API key | Windows variable name | Choose in Parachuting | Example vision model ID |
+| Provider | Get an API key | Choose in Parachuting | Example vision model |
 | --- | --- | --- | --- |
-| [OpenAI Platform](https://platform.openai.com/api-keys) | `OPENAI_API_KEY` | **OpenAI** | [`gpt-4.1-mini`](https://developers.openai.com/api/docs/models/gpt-4.1-mini) |
-| [Claude Console](https://platform.claude.com/keys/api-keys) | `ANTHROPIC_API_KEY` | **Anthropic** | [`claude-sonnet-5-5`](https://platform.claude.com/docs/en/about-claude/models/overview) |
-| [Google AI Studio](https://aistudio.google.com/apikey) | `GEMINI_API_KEY` | **Gemini** | [`gemini-3.6-flash`](https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash) |
+| **OpenAI** | [OpenAI Platform](https://platform.openai.com/api-keys) | **OpenAI** | [`gpt-4.1-mini`](https://developers.openai.com/api/docs/models/gpt-4.1-mini) |
+| **Claude** | [Claude Console](https://platform.claude.com/keys/api-keys) | **Anthropic** | [`claude-sonnet-5-5`](https://platform.claude.com/docs/en/about-claude/models/overview) |
+| **Gemini** | [Google AI Studio](https://aistudio.google.com/apikey) | **Gemini** | [`gemini-3.6-flash`](https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash) |
 
-Use an image-capable model available to your account. The IDs above are examples. API usage may incur charges.
+1. Open **⚙ → Setup guide** (or pick a provider under **⚙ → Provider and vision model**).
+2. Click **Open** to create a key on your provider's site, paste it into the masked key field, and click **Save key**.
+3. Keys are encrypted per-user in **Windows Credential Manager** and work immediately — no restart needed. *(You can also use `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY` environment variables if you prefer.)*
 
-1. **Create a key** using the link in your provider’s row. If Parachuting is already running, exit it from the system tray.
-2. **Save the key in Windows.** Open Start, search for **Edit environment variables for your account**, and open it. Under **User variables**, choose **New**. Copy the variable name from the table into **Variable name** and paste your API key into **Variable value**. Select **OK** to close each dialog.
-3. **Choose your service.** Open Parachuting and select **Set up OpenAI, Claude or Gemini**. Pick your service and confirm with **Use … in Preview**. Parachuting fills in a model for you. You can change it later in **⚙ → Provider and vision model**, where Claude appears as **Anthropic**.
+### Other model options
 
-Keep API keys out of the model field, requests and screenshots. Windows user variables are readable by programs running under your account.
+- **[Codex CLI](https://developers.openai.com/codex/cli/)** *(default)* — Already signed in with `codex login`? Skip the API key and keep **Codex CLI · default** selected.
+- **OpenRouter** — Choose **OpenRouter** in Settings, save your key, and enter any vision model ID.
+- **LM Studio (local)** — Choose **LMStudio** (`localhost:1234/v1` by default) and click **Find loaded models**, or point to a trusted HTTPS `/v1` server.
 
-**Already using [Codex CLI](https://developers.openai.com/codex/cli/)?** You can skip the API key steps. Sign in with `codex login` and keep **Codex CLI · default** selected.
+### Test your connection
 
-### Try your first request
+1. Open **Calculator**, click **↻** in Parachuting, and select **Calculator**.
+2. In **Preview**, ask **“Which number is on the display?”** and press **Enter**.
+3. Confirm the sharing prompt and compare the answer with Calculator.
 
-1. Open Calculator, click **↻** in Parachuting and select the Calculator window.
-2. Stay in **Preview**, ask **“Which number is on the display?”** and press **Run**. Check the provider named in the sharing prompt before you approve it.
-3. Compare the answer with Calculator. This checks the model connection without sending clicks or keystrokes. A request like **“Click the Select button”** can be handled locally, so it may skip the model.
+## Voice, dark mode & shortcuts
 
-If the app reports a missing key, check the variable name and fully exit and reopen Parachuting. If the provider rejects the request, check that the model ID is available to your API project and supports images.
+<p align="center"><img width="340" src="assets/desktop-dark.png" alt="Parachuting in dark mode"></p>
 
-**Voice** uses the installed Windows speech recognizer and default microphone. Hold the microphone button while speaking and release it to submit. Hands-free submits recognized phrases while idle. Say “stop” or use the Stop button to end listening. Minimize to stop and hide in the tray. Double-click the tray icon to return.
+- **Built-in voice** — Hold the microphone button to speak, or turn on **Hands-free** and say *"stop"* to cancel. Uses Windows' built-in speech recognizer.
+- **Optional OpenAI dictation** — Open **⚙ → OpenAI dictation** to record up to 60 seconds with your chosen microphone and transcribe via OpenAI before running.
+- **Keyboard shortcuts** — **Enter** or **Ctrl+Enter** to run (**Shift+Enter** for a new line), **Enter** / **Y** when **Approve once** is focused, **Ctrl+Space** for push-to-talk (toggle in Settings), and **Ctrl+Alt+F9** (or **Esc** twice) to stop immediately.
+- **System tray** — Minimize to stop and hide in the tray; double-click the tray icon to reopen.
 
-Open **⚙** to switch to dark mode, enable **Ctrl+Space** for push-to-talk or transcribe a WAV recording. [Compare Windows features with Freefall](WINDOWS-PARITY.md).
-
-<p align="center"><img width="340" src="assets/desktop-dark.png" alt="Parachuting in dark mode with Preview selected"></p>
-
-**Optional OpenAI dictation** uses a separate OpenAI API key and may incur charges. Open **⚙ → OpenAI dictation**. Windows selects your default microphone when available. Start recording, then choose **Send audio to OpenAI** within 60 seconds. Stop discards unsent audio. Review the transcript before running it. The main microphone button still uses Windows speech.
-
-## What happens after you speak?
+## How it works
 
 ```mermaid
 flowchart LR
-  A[Speech or text] --> B[Selected window]
-  B -->|Unique named button| D
-  B -->|Other requests| C[Vision model]
+  A[Voice or text] --> B[Selected window]
+  B -->|Named button| D
+  B -->|Vision model| C[AI model]
   C --> D{Next step}
   D -->|Answer or preview| E[Show result]
   D -->|Live action| F{Approve once?}
@@ -96,53 +87,42 @@ flowchart LR
   I --> B
 ```
 
-Each step has a four-minute timeout. Take as long as you need to review sharing and action prompts. The default limit is eight approved actions. Choose 1, 4, 8, 12 or 16 in settings. Press **Ctrl+Enter** in the request box to run. During review, focus **Approve once** and press **Enter** or **Y**. Windows calls already in progress can take longer to return. Check the app itself before relying on a model's answer.
+Simple requests like *"Click the Seven button"* can match locally via Windows accessibility. Everything else sends only the selected window to your chosen model, waits for your approval, rechecks that the window hasn't shifted, and runs one step at a time (up to 8 steps by default, configurable in Settings).
 
-## Other connection options
+## Safety & boundaries
 
-**Codex CLI** is the default selection. Check your sign-in with `codex login status`. Parachuting starts an ephemeral, read-only CLI request for each step and skips your personal CLI configuration.
+- **Single-window scope** — Only the window you select is captured, never the rest of your desktop. Still, avoid selecting windows with passwords, terminals, or sensitive data.
+- **Human in the loop** — Every live action requires approval, and the app asks before sharing captures with cloud providers. Stop cancels pending work (it cannot undo input already sent).
+- **What's supported** — **Background** supports buttons, checkboxes, tabs, lists, expand/collapse, scrolling, and replacing text fields. **Drive** adds right-click, double-click, hover, straight drags, Unicode typing, and common navigation shortcuts (`Ctrl+A`, `Shift+Tab`, arrows).
+- **Preview status** — Continuous realtime audio/video and the full upstream macOS feature set are not yet ported. See [WINDOWS-PARITY.md](WINDOWS-PARITY.md) for details.
 
-**OpenRouter** uses `OPENROUTER_API_KEY`. Follow the Windows steps above, select **OpenRouter**, and enter the full vision model ID from OpenRouter.
+## CLI & MCP
 
-**LM Studio** uses localhost on port 1234 by default. Select **LMStudio**, then **Find loaded models** or enter the model ID. A custom HTTPS server must end in `/v1`. This option sends no provider key and asks before sharing a capture.
+### Command line
 
-**Ollama** is available in the upstream Python engine only. The Windows app has no Ollama option. For a local model in the Windows app, choose **LMStudio**.
-
-The desktop remembers your provider, model, mode, theme and step limit when you close it. Check the mode before running a new task. Custom server addresses, microphone choices and hotkeys are session-only. Settings and limited diagnostic messages are stored in `%LOCALAPPDATA%\Parachuting`.
-
-## Know the boundaries
-
-- The selected window is the capture boundary. Any visible private information in it can reach the model, including in Preview. Avoid passwords, terminals, account changes and sensitive transactions.
-- Background supports compatible buttons, checkboxes, tabs, list selection, expanding and collapsing controls, scrolling on either axis and replacing an entire writable edit field.
-- Drive adds right-clicks, double-clicks, pointer movement, straight drags, Unicode typing and selected keyboard shortcuts. These include Ctrl+A, Shift+Tab and Ctrl or Shift with Left, Right, Home or End. There is no automatic switch to Drive.
-- A moved, changed, minimized, protected or blank window can stop an action. Animation and blinking carets can trigger the change check. Stop cannot undo input already sent.
-- This is an early Windows adaptation. Continuous realtime audio/video, drag gestures, the full upstream MCP toolset and macOS menu-bar UI are outside this preview.
-
-## Windows command line
-
-From the extracted folder, run these commands in PowerShell.
+From the extracted folder in PowerShell:
 
 ```powershell
 & '.\runtime\python.exe' -I -B -m freefall.cli doctor
 & '.\runtime\python.exe' -I -B -m freefall.cli run --text 'Which option is selected?'
 ```
 
-The second command opens a local review locked to Preview. Add `--live` to allow choosing a live mode in the panel. You still choose the target and approve each action.
+Add `--live` to allow selecting **Background** or **Drive** in the review window.
 
-## Connect an MCP client
+### Connect an MCP client
 
-Point your client's stdio command at the bundled `runtime\python.exe` with arguments `-I -B -m freefall.windows mcp`. For the standard per-user installation, PowerShell can register it with Codex:
+Register the bundled Python runtime with `-I -B -m freefall.windows mcp`. For example, with Codex CLI:
 
 ```powershell
 $runtime = Join-Path $env:LOCALAPPDATA 'Programs\Parachuting\runtime\python.exe'
 codex mcp add parachuting -- $runtime -I -B -m freefall.windows mcp
 ```
 
-The single tool, `parachuting_run_task`, opens a review window with the request filled in. The person at the computer selects the target, starts the task and approves live actions. The client receives a status, without screenshots or model answers.
+This exposes one tool, `parachuting_run_task`, which opens Parachuting with the request pre-filled so a human picks the window and approves each action. Only a short status is returned to the client.
 
 ## Build from source
 
-Use PowerShell on Windows x64 with Python 3.13 and the .NET Framework 4.8 desktop assemblies. From the repository root:
+Requires Windows x64, Python 3.13, and .NET Framework 4.8:
 
 ```powershell
 py -3.13 -m venv .venv
@@ -151,8 +131,12 @@ py -3.13 -m venv .venv
 & '.\windows\build.ps1'
 ```
 
-The build checks the embedded Python download against a pinned SHA-256 digest and writes a timestamped directory under `dist`. The Python suite covers the engine and Windows planner. Run [the desktop checks](tests/windows-desktop.ps1) in Windows PowerShell 5.1 with `-App` pointing at the extracted folder. Adding `-CheckCodex` sends the published light panel image to your signed-in CLI for two live requests. Native microphone, desktop input and provider compatibility require separate Windows checks.
+Builds are written to a timestamped folder under `dist\`. To run the native UI checks against an extracted build:
+
+```powershell
+powershell -STA -File .\tests\windows-desktop.ps1 -App .\dist\<timestamp>\Parachuting
+```
 
 ## Credits
 
-Built on [Freefall](https://github.com/walidboulanouar/freefall) at [dc2e9f4](https://github.com/walidboulanouar/freefall/commit/dc2e9f454c8125ddbcc7c9828c68d53159d7dcc0), including the [Windows control channel work in PR 41](https://github.com/walidboulanouar/freefall/pull/41). The Python package keeps its upstream import name. Parachuting adds the Windows shell, local speech, a selected-window planner and the installer. This independent project retains the [original MIT notice](LICENSE).
+Built on [Freefall](https://github.com/walidboulanouar/freefall) ([dc2e9f4](https://github.com/walidboulanouar/freefall/commit/dc2e9f454c8125ddbcc7c9828c68d53159d7dcc0), including [PR 41](https://github.com/walidboulanouar/freefall/pull/41)) under the [MIT License](LICENSE). Parachuting adds the native Windows shell, Credential Manager key storage, local speech, selected-window planner, and installer.

@@ -412,7 +412,7 @@ partial class Program
                     token.ThrowIfCancellationRequested();
                     Label("Thinking","#F85A2A");
                     Status("Waiting for "+providerName+" • step "+(i+1));
-                    p=await Task.Run(()=>planner.Think(new {spec,endpoint,request,mode,jpeg,controls,history},token,provider=="codex"),token);
+                    p=await Task.Run(()=>planner.Think(new {spec,endpoint,request,mode,jpeg,controls,history},token,provider=="codex",provider),token);
                     token.ThrowIfCancellationRequested();
                     if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
                     Step("Received model response");

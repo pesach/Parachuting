@@ -123,7 +123,11 @@ partial class Program
             Btn("Clear").Visibility=empty?Visibility.Collapsed:Visibility.Visible;
         };
         Btn("Clear").Visibility=Visibility.Collapsed;
-        Request.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat) Run();}};
+        Request.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Enter && (Keyboard.Modifiers==ModifierKeys.None || Keyboard.Modifiers==ModifierKeys.Control)) {
+                e.Handled=true;if(!e.IsRepeat) Run();
+            }
+        };
         Get<Image>("Shot").MouseLeftButtonUp+=delegate {
             var shot=Get<Image>("Shot");
             var zoom=Get<ScrollViewer>("Zoom");

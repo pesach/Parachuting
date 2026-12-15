@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,14 +38,91 @@ partial class Program
         Btn("ChooseOpenAI").Click+=delegate { Suggest("OpenAI"); };
         Btn("ChooseClaude").Click+=delegate { Suggest("Anthropic"); };
         Btn("ChooseGemini").Click+=delegate { Suggest("Gemini"); };
+        Btn("OpenProviderSite").Click+=delegate {
+            string url=ProviderUrl(suggested);
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute=true }); }
+            catch(Exception) { Get<TextBlock>("GuideKeyStatus").Text="Copy the link above and open it in your browser."; }
+        };
+        Btn("GuideSaveKey").Click+=delegate {
+            var box=Get<PasswordBox>("GuideApiKey");
+            SaveProviderKey(suggested,box,Get<TextBlock>("GuideKeyStatus"));
+        };
+        Btn("GuideRemoveKey").Click+=delegate {
+            RemoveProviderKey(suggested,Get<PasswordBox>("GuideApiKey"),Get<TextBlock>("GuideKeyStatus"));
+        };
         Btn("UseProvider").Click+=delegate {
+            var box=Get<PasswordBox>("GuideApiKey");
+            if(!String.IsNullOrWhiteSpace(box.Password)) {
+                if(!SaveProviderKey(suggested,box,Get<TextBlock>("GuideKeyStatus"))) return;
+            }
             Get<ComboBox>("Provider").SelectedItem=suggested;
             Get<TextBox>("Model").Text=Preset(suggested);
             Mode("Preview");
             Guide(false);
-            Status("Model selected. Restart the app if you just added your key in Windows.");
+            string env=Credentials.EnvName(suggested);
+            string ready=Credentials.Source(env)!="none"
+                ?"Connected to "+(suggested=="Anthropic"?"Claude":suggested)+" in Preview. Choose a window to try a request."
+                :"Model selected. Add your API key in Settings or Windows environment variables before running.";
+            Status(ready);
         };
         Btn("SkipSetup").Click+=delegate { Guide(false); };
+    }
+
+    static string ProviderUrl(string name)
+    {
+        return name=="Anthropic"?"https://platform.claude.com/keys/api-keys":
+            name=="OpenAI"?"https://platform.openai.com/api-keys":"https://aistudio.google.com/apikey";
+    }
+
+    static string KeyStatusText(string provider)
+    {
+        string env=Credentials.EnvName(provider);
+        if(env==null) return "";
+        string source=Credentials.Source(env);
+        if(source=="credential") return "Key saved in Windows Credential Manager ("+env+").";
+        if(source=="env") return "Using "+env+" from Windows environment.";
+        return "No key saved yet. Paste your key or set "+env+" in Windows.";
+    }
+
+    bool SaveProviderKey(string provider, PasswordBox box, TextBlock feedback)
+    {
+        string env=Credentials.EnvName(provider);
+        if(env==null) return false;
+        try {
+            Credentials.Save(env,box.Password);
+            box.Clear();
+            UpdateKeyStatuses();
+            feedback.Text="Saved encrypted in Windows Credential Manager ("+env+"). Ready to use now.";
+            return true;
+        } catch(Exception e) {
+            feedback.Text=e.Message;
+            return false;
+        }
+    }
+
+    void RemoveProviderKey(string provider, PasswordBox box, TextBlock feedback)
+    {
+        string env=Credentials.EnvName(provider);
+        if(env==null) return;
+        try {
+            Credentials.Delete(env);
+            box.Clear();
+            UpdateKeyStatuses();
+            feedback.Text=Credentials.Source(env)=="env"
+                ?"Removed saved key. "+env+" is still set in your Windows environment."
+                :"Removed saved key from Windows Credential Manager.";
+        } catch(Exception e) {
+            feedback.Text=e.Message;
+        }
+    }
+
+    void UpdateKeyStatuses()
+    {
+        if(!String.IsNullOrEmpty(suggested)) {
+            Get<TextBlock>("GuideKeyStatus").Text=KeyStatusText(suggested);
+            Btn("GuideRemoveKey").IsEnabled=Credentials.Source(Credentials.EnvName(suggested))=="credential";
+        }
+        RefreshSettingsKey();
     }
 
     void Suggest(string name)
@@ -56,9 +134,10 @@ partial class Program
             option.Background=choice==label?(Brush)win.Resources["Tile"]:Brushes.Transparent;
             option.FontWeight=choice==label?FontWeights.Bold:FontWeights.Normal;
         }
-        Get<TextBox>("ProviderSite").Text=name=="Anthropic"?"https://platform.claude.com/keys/api-keys":
-            name=="OpenAI"?"https://platform.openai.com/api-keys":"https://aistudio.google.com/apikey";
-        Get<TextBox>("ProviderVariable").Text=name.ToUpperInvariant()+"_API_KEY";
+        Get<TextBox>("ProviderSite").Text=ProviderUrl(name);
+        Get<PasswordBox>("GuideApiKey").Clear();
+        Get<TextBlock>("GuideKeyStatus").Text=KeyStatusText(name);
+        Btn("GuideRemoveKey").IsEnabled=Credentials.Source(Credentials.EnvName(name))=="credential";
         Btn("UseProvider").Content="Use "+label+" in Preview";
     }
 

@@ -11,7 +11,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$site = (Resolve-Path -LiteralPath (Join-Path $Venv 'Lib\site-packages')).ProviderPath
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $framework 'csc.exe'
 $manifest = '/win32manifest:' + (Join-Path $PSScriptRoot 'Parachuting.manifest')
@@ -46,6 +45,7 @@ if (!$RuntimeOnly) {
 }
 
 if ($DesktopOnly) { Write-Output $app; return }
+$site = (Resolve-Path -LiteralPath (Join-Path $Venv 'Lib\site-packages')).ProviderPath
 # Use the PSF embeddable build, not a machine-specific venv launcher or Windows Store interpreter.
 $archive = 'python-3.13.14-embed-amd64.zip'
 $cache = Join-Path (Split-Path -Parent $release) $archive

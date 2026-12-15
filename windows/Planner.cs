@@ -22,7 +22,7 @@ partial class Program
             catch(InvalidOperationException) {}
             catch(System.ComponentModel.Win32Exception) {}
         }
-        public async Task<Plan> Think(object data,CancellationToken token,bool codex)
+        public async Task<Plan> Think(object data,CancellationToken token,bool codex,string provider=null)
         {
             token.ThrowIfCancellationRequested();
             if(!started) {
@@ -32,6 +32,11 @@ partial class Program
                     RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
                 };
                 proc.StartInfo.EnvironmentVariables.Remove("PARACHUTING_TURN");
+                string env=Credentials.EnvName(provider);
+                if(env!=null) {
+                    string saved=Credentials.Read(env);
+                    if(!String.IsNullOrEmpty(saved)) proc.StartInfo.EnvironmentVariables[env]=saved;
+                }
                 if(codex) {
                     folder=Path.Combine(Path.GetTempPath(),"Parachuting-"+Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(folder);

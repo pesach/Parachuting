@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "parachuting-windows"
 version = "0.1.0"
-description = "Open-source, model-agnostic voice-and-screen computer-use agent for Windows based on Freefall"
+description = "Free, open-source Windows alternative to OpenAI Skydive — model-agnostic voice-and-screen computer-use agent based on Freefall"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

@@ -38,7 +38,18 @@ partial class Program
             Get<StackPanel>("LocalServer").Visibility=(string)list.SelectedItem=="LMStudio"?Visibility.Visible:Visibility.Collapsed;
             custom.IsChecked=false;
             reset();
+            RefreshSettingsKey();
         };
+        Btn("SettingsSaveKey").Click+=delegate {
+            var provider=(string)list.SelectedItem;
+            if(SaveProviderKey(provider,Get<PasswordBox>("SettingsApiKey"),Get<TextBlock>("SettingsKeyStatus")))
+                Status("API key saved in Windows Credential Manager.");
+        };
+        Btn("SettingsRemoveKey").Click+=delegate {
+            var provider=(string)list.SelectedItem;
+            RemoveProviderKey(provider,Get<PasswordBox>("SettingsApiKey"),Get<TextBlock>("SettingsKeyStatus"));
+        };
+        RefreshSettingsKey();
         custom.Checked+=delegate {reset();Status("Enter the HTTPS server address ending in /v1. Only use a server you trust.");};
         custom.Unchecked+=delegate {reset();};
         endpoint.TextChanged+=delegate {reset();};
@@ -46,6 +57,17 @@ partial class Program
         models.SelectionChanged+=delegate {
             if(models.SelectedItem!=null) Get<TextBox>("Model").Text=(string)models.SelectedItem;
         };
+    }
+    void RefreshSettingsKey()
+    {
+        var provider=(string)Get<ComboBox>("Provider").SelectedItem;
+        string env=Credentials.EnvName(provider);
+        var section=Get<StackPanel>("ApiKeySection");
+        section.Visibility=env!=null?Visibility.Visible:Visibility.Collapsed;
+        if(env==null) return;
+        Get<PasswordBox>("SettingsApiKey").Clear();
+        Get<TextBlock>("SettingsKeyStatus").Text=KeyStatusText(provider);
+        Btn("SettingsRemoveKey").IsEnabled=Credentials.Source(env)=="credential";
     }
     void LoadPreferences()
     {

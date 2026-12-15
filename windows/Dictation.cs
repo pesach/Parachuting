@@ -57,6 +57,10 @@ partial class Program
                     CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
                     RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
                 };
+                if(!list) {
+                    string saved=Credentials.Read("OPENAI_API_KEY");
+                    if(!String.IsNullOrEmpty(saved)) proc.StartInfo.EnvironmentVariables["OPENAI_API_KEY"]=saved;
+                }
                 proc.Start();
                 recording=proc;
                 proc.BeginErrorReadLine();
@@ -76,7 +80,10 @@ partial class Program
                         break;
                     }
                     if(recording!=proc || closing) break;
-                    var reply=json.Deserialize<AudioReply>(await read);
+                    string line=await read;
+                    if(line==null) {Status("Audio helper exited unexpectedly. Try again.");break;}
+                    var reply=json.Deserialize<AudioReply>(line);
+                    if(reply==null) {Status("Audio helper returned an empty response.");break;}
                     if(reply.error!=null) {Status(reply.error);break;}
                     if(list) {
                         device.ItemsSource=reply.devices;
