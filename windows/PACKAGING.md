@@ -12,7 +12,11 @@ The script signs and verifies the desktop executable before hashing its contents
 
 ## Setup and removal
 
-Close the app and any MCP client using its runtime before upgrading or uninstalling. Running setup normally prompts before changing the current account. An upgrade moves the previous installation to a sibling backup folder and displays its path. Inspect it for personal files before removing it. The old folder stays separate from the new installation.
+1. Double-click **ParachutingSetup.exe** and choose **Install**. Setup includes Python and adds a Start menu shortcut for your Windows account.
+2. Keep the window open while the progress bar is moving. When setup finishes, choose **Open Parachuting** to get started or **Finish** to open it later from Start.
+3. [Connect your preferred AI provider](../README.md#connect-openai-claude-or-gemini) and try a request in Preview.
+
+For an upgrade, close the app and any MCP client using its runtime. Run the new installer and choose **Update**. Setup saves your previous installation in a separate folder and displays its location. Inspect the backup for personal files before removing it.
 
 Use **Settings → Apps → Installed apps → Parachuting** to remove the installed version. The uninstaller runs a temporary copy so the installed executable can be removed. It leaves changed files, additional files, backups and user settings in place. A small helper executable can remain in the Windows temporary folder.
 
