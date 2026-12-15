@@ -205,9 +205,12 @@ public static class Desktop
 
     // Walk only the chosen subtree. FromPoint would instead return an overlapping application.
     static AutomationElement Walk(AutomationElement parent, System.Windows.Point? point,
-        StringBuilder names, Rect r, int depth, ref int budget)
+        StringBuilder names, Rect r, int depth, ref int budget, bool editOnly = false)
     {
+        if (editOnly) Require(depth < 32 && budget > 0, "Cannot resolve a unique edit field.");
         if (depth >= 32 || budget <= 0) return null;
+        AutomationElement edit = null;
+        bool hit = false;
         var walker = TreeWalker.ControlViewWalker;
         for (var e=walker.GetFirstChild(parent); e != null && budget > 0; e=walker.GetNextSibling(e))
         {
@@ -232,10 +235,25 @@ public static class Desktop
                         box.X+box.Width/2-r.Left, box.Y+box.Height/2-r.Top, name.Substring(0, Math.Min(120,name.Length)));
                 }
             }
-            var child = Walk(e, point, names, r, depth+1, ref budget);
-            if (point.HasValue) return child ?? e;
+            if (editOnly)
+            {
+                // A second overlapping branch makes the intended field ambiguous.
+                Require(!hit && info.IsEnabled, "Overlapping or disabled controls at this point.");
+                hit = true;
+            }
+            var child = Walk(e, point, names, r, depth+1, ref budget, editOnly);
+            if (editOnly)
+            {
+                if (info.ControlType == ControlType.Edit)
+                {
+                    Require(child == null, "More than one edit field at this point.");
+                    edit = e;
+                }
+                else edit = child;
+            }
+            else if (point.HasValue) return child ?? e;
         }
-        return null;
+        return edit;
     }
 
     /// Reports bounded accessibility labels and center coordinates, never UIA field values.
@@ -270,8 +288,8 @@ public static class Desktop
         var root = AutomationElement.FromHandle(h);
         var walker = TreeWalker.ControlViewWalker;
         int budget = 500;
-        var e = op == "type" ? Focus(root) :
-            Walk(root, new System.Windows.Point(p.X,p.Y), null, r, 0, ref budget);
+        var point = new System.Windows.Point(p.X,p.Y);
+        var e = Walk(root, point, null, r, 0, ref budget, op == "type");
         Require(e != null && budget > 0, "Could not locate a safe control at this point.");
         for (; e != null; e=walker.GetParent(e))
         {
@@ -300,10 +318,12 @@ public static class Desktop
             }
             if (op == "type")
             {
-                Require(e.Current.ControlType == ControlType.Edit &&
-                    e.TryGetCurrentPattern(ValuePattern.Pattern, out action), "Focus a writable text field.");
-                var value = (ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern);
-                Require(!value.Current.IsReadOnly && Automation.Compare(Focus(root), e), "Edit is read-only or focus changed.");
+                Require(e.TryGetCurrentPattern(ValuePattern.Pattern, out action), "No writable field at this point.");
+                var value = (ValuePattern)action;
+                var current = e.Current;
+                Require(current.ControlType == ControlType.Edit && current.IsEnabled && !current.IsOffscreen &&
+                    !current.IsPassword && current.BoundingRectangle.Contains(point) && !value.Current.IsReadOnly,
+                    "The selected edit field changed or is not writable.");
                 Check(h,t,r);
                 token.ThrowIfCancellationRequested();
                 value.SetValue(text);
@@ -342,7 +362,7 @@ public static class Desktop
     }
 
     /// Consumes one captured frame per approved action. Coordinates are physical window pixels.
-    /// Background type replaces the focused edit value. Drive type inserts Unicode at the caret.
+    /// Background type replaces only the unique writable edit at the approved point. Drive type inserts Unicode at the caret.
     public static string Execute(long hwnd, string mode, string op, int x, int y, string text, int amount, System.Threading.CancellationToken token)
     {
         using (new Pixels())
@@ -361,7 +381,7 @@ public static class Desktop
             Target t = Lookup(h);
             Rect r = Current(h,t,true);
             bool mouse = op=="click" || op=="scroll";
-            if (mouse) Require(x>=0 && y>=0 && x<r.Right-r.Left && y<r.Bottom-r.Top, "Point outside selected window.");
+            if (mouse || (mode=="Background" && op=="type")) Require(x>=0 && y>=0 && x<r.Right-r.Left && y<r.Bottom-r.Top, "Point outside selected window.");
             var p = new Point(r.Left+x, r.Top+y);
             if (mode=="Background") return Background(h,t,r,op,p,text,amount,token);
 
