@@ -1,7 +1,44 @@
-"""Display enumeration and cursor position via Quartz (macOS only)."""
+"""Display enumeration and cursor position in native desktop coordinates."""
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
+
 from ..types import DisplayGeometry
+
+
+@contextmanager
+def physical_pixels():
+    """Avoid DPI virtualization without changing the calling process's DPI mode."""
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    switch = user32.SetThreadDpiAwarenessContext
+    switch.argtypes = [ctypes.c_void_p]
+    switch.restype = ctypes.c_void_p
+    previous = switch(-4)  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    if not previous:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        if not switch(previous):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _windows_displays() -> list[DisplayGeometry]:
+    import win32api
+
+    result = []
+    with physical_pixels():
+        for monitor, _, _ in win32api.EnumDisplayMonitors():
+            info = win32api.GetMonitorInfo(monitor)
+            left, top, right, bottom = info["Monitor"]
+            # MSS and the cursor use physical pixels. Applying UI scaling again
+            # would shift points on high-DPI and mixed-monitor desktops.
+            result.append(DisplayGeometry(int(monitor), left, top, right - left, bottom - top,
+                                          scale=1.0, is_main=bool(info["Flags"] & 1)))
+    return sorted(result, key=lambda d: (not d.is_main, d.x, d.y))
 
 
 def _quartz():
@@ -11,6 +48,8 @@ def _quartz():
 
 
 def list_displays() -> list[DisplayGeometry]:
+    if sys.platform == "win32":
+        return _windows_displays()
     Q = _quartz()
     err, ids, count = Q.CGGetActiveDisplayList(16, None, None)
     if err:
@@ -39,6 +78,11 @@ def list_displays() -> list[DisplayGeometry]:
 
 
 def cursor_position() -> tuple[float, float]:
+    if sys.platform == "win32":
+        import win32api
+
+        with physical_pixels():
+            return win32api.GetCursorPos()
     Q = _quartz()
     p = Q.CGEventGetLocation(Q.CGEventCreate(None))
     return float(p.x), float(p.y)
