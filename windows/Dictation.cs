@@ -12,6 +12,8 @@ partial class Program
     public class Microphone {
         public int index {get;set;}
         public string name {get;set;}
+        public string endpoint {get;set;}
+        public bool isDefault {get;set;}
     }
     public class AudioReply {
         public Microphone[] devices {get;set;}
@@ -43,6 +45,10 @@ partial class Program
         }
         if(active!=null || voice.Listening || voice.Transcribing || loadingReview || closing) return;
         if(!list && device.SelectedItem==null) {Status("Choose a microphone first.");return;}
+        if(list) {
+            device.ItemsSource=null;
+            Get<StackPanel>("Dictation").Visibility=Visibility.Collapsed;
+        }
         var json=new JavaScriptSerializer();
         using(var proc=new Process()) {
             try {
@@ -74,9 +80,12 @@ partial class Program
                     if(reply.error!=null) {Status(reply.error);break;}
                     if(list) {
                         device.ItemsSource=reply.devices;
+                        device.SelectedItem=Array.Find(reply.devices,m=>m.isDefault);
                         bool found=reply.devices.Length>0;
                         Get<StackPanel>("Dictation").Visibility=found?Visibility.Visible:Visibility.Collapsed;
-                        Status(found?"Select a microphone. Recording starts only when you press Start.":"No microphones found.");
+                        if(!found) Status("No microphone found. Connect one and check Input in Windows Sound settings.");
+                        else if(device.SelectedItem==null) Status("Choose a microphone, then press Start recording.");
+                        else Status("Windows default selected. Press Start recording when ready.");
                     } else if(reply.ready) {
                         record.Content="Send audio to OpenAI";
                         record.IsEnabled=true;

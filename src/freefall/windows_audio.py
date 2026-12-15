@@ -12,8 +12,25 @@ from .providers._http import aclose_all
 def devices():
     import sounddevice as sd
 
-    return [{"index": i, "name": d["name"] + " · " + sd.query_hostapis(d["hostapi"])["name"]}
-            for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
+    # The other host APIs expose the same hardware again, plus driver aliases.
+    host = next((h for h in sd.query_hostapis() if h["name"] == "Windows WASAPI"), None)
+    if host is None:
+        return []
+    available = sd.query_devices()
+    choices = []
+    for index in host["devices"]:
+        device = available[index]
+        if not device["max_input_channels"]:
+            continue
+        endpoint = device["name"]
+        if endpoint.casefold().startswith(("stereo mix", "what u hear", "wave out mix", "cable output")):
+            continue
+        default = index == host["default_input_device"]
+        # Retain the exact endpoint for the stale-selection check in record().
+        label = endpoint.split(" (", 1)[0] if default else endpoint
+        choices.append({"index": index, "endpoint": endpoint, "isDefault": default,
+                        "name": "Windows default · " + label if default else label})
+    return sorted(choices, key=lambda item: not item["isDefault"])
 
 
 async def record():
@@ -22,11 +39,14 @@ async def record():
     cfg = Config()
     if cfg.base_url("openai") != DEFAULT_BASE_URLS["openai"]:
         return {"error": "Remove the custom OpenAI endpoint to use dictation."}
+    from .windows_keys import use_saved_key
+
+    use_saved_key("openai")
     if not cfg.api_key("openai"):
-        return {"error": "OpenAI dictation needs OPENAI_API_KEY. Windows dictation is available offline."}
+        return {"error": "Connect OpenAI in settings or use the main microphone for Windows dictation."}
     selected = json.loads(sys.stdin.readline())
     if selected not in devices():
-        return {"error": "Microphone changed. Refresh the device list."}
+        return {"error": "Your microphone changed. Open OpenAI dictation again to refresh the list."}
     index = selected["index"]
     rate = int(sd.query_devices(index)["default_samplerate"])
     audio = bytearray()
@@ -62,4 +82,7 @@ if __name__ == "__main__":
         elif sys.argv[1:] == ["record"]:
             print(json.dumps(asyncio.run(record())))
     except Exception:
-        print(json.dumps({"error": "Check your microphone access, OpenAI key and connection."}))
+        if sys.argv[1:] == ["devices"]:
+            print(json.dumps({"error": "Check the input device in Windows Sound settings and try again."}))
+        else:
+            print(json.dumps({"error": "Check your microphone access, OpenAI key and connection."}))
