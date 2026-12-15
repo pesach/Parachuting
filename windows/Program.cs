@@ -117,7 +117,7 @@ partial class Program
         var providers=Get<ComboBox>("Provider");
         providers.ItemsSource=new[]{"Codex CLI","LMStudio","OpenAI","Anthropic","Gemini","OpenRouter"};
         providers.SelectionChanged+=delegate {
-            Get<TextBox>("Model").Text=providers.SelectedIndex==0?"default":"";
+            Get<TextBox>("Model").Text=Preset((string)providers.SelectedItem);
         };
         providers.SelectedIndex=0;
         foreach(Button b in Get<UniformGridAlias>("Modes").Children)
@@ -125,6 +125,8 @@ partial class Program
         Mode("Preview");
         BindPanel();
         BindPreferences();
+        BindGuide();
+        Btn("SetupHelp").Visibility=review?Visibility.Collapsed:Visibility.Visible;
         Btn("Devices").Click+=delegate {Dictate(true);};
         Btn("Record").Click+=delegate {Dictate(false);};
         Btn("Refresh").Click+=delegate { Refresh(); };
@@ -149,6 +151,10 @@ partial class Program
                 return;
             }
             if(e.Key!=Key.Escape) return;
+            if(Guiding) {
+                if(!ExplorerList.IsDropDownOpen) { e.Handled=true;Guide(false); }
+                return;
+            }
             // An idle dropdown handles Escape itself, restoring the previous selection.
             if(active==null && recording==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
                (providers.IsDropDownOpen || Target.IsDropDownOpen || Get<ComboBox>("Limit").IsDropDownOpen ||
@@ -175,6 +181,7 @@ partial class Program
                 Target.SelectedValue=initialWindow;
                 if(Target.SelectedIndex<0) Status("Requested window unavailable. Choose a visible window.");
             }
+            if(!exportOnly && !review && initialWindow==0 && !File.Exists(Path.Combine(DataPath,"settings.json"))) Guide(true);
             if(!hotkey) Status("Global stop unavailable ("+error+"). Use Stop or Esc here.");
             if(review) {
                 win.Title="Parachuting • Request review • "+stopKey;
@@ -213,7 +220,7 @@ partial class Program
         if(msg==0x312 && w.ToInt32()==1) {Cancel();handled=true;}
         if(msg==0x312 && w.ToInt32()==2 && shortcutRegistered) {
             handled=true;
-            if(recording==null && !closing && !loadingReview && active==null && !voice.Listening && !voice.Transcribing) {
+            if(!Guiding && recording==null && !closing && !loadingReview && active==null && !voice.Listening && !voice.Transcribing) {
                 if(Target.SelectedIndex<0) {Show();Status("Choose a window before using push to talk.");}
                 else { shortcutHeld=true;voice.Start(false); }
             }
@@ -294,10 +301,10 @@ partial class Program
         Get<Image>("Shot").MaxHeight=270;
         Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
         Get<Image>("Shot").Source=Picture(jpeg,plan);
-        Get<TextBlock>("Action").Text=mode+" • "+title+"\n"+(mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:plan.ToString());
+        Get<TextBlock>("Action").Text=localRequest!=null?"The ring marks the button in "+title+". No click was sent.":mode+" • "+title+"\n"+(mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:plan.ToString());
         Get<StackPanel>("Review").Visibility=Visibility.Visible;
         bool preview=mode=="Preview";
-        Btn("Allow").Content=preview?"Back to request":"Approve once";
+        Btn("Allow").Content=localRequest!=null?"Back to setup":preview?"Back to request":"Approve once";
         Btn("Allow").ToolTip="With this button focused, press Enter or Y.";
         Btn("Fold").IsEnabled=false;
         Status(preview?"Preview only. No input sent.":"Check the action and target. Stop rejects this request.");
@@ -329,9 +336,9 @@ partial class Program
     }
     async void Run()
     {
-        if(recording!=null || active!=null || closing || loadingReview || voice.Transcribing) return;
+        if(Guiding || recording!=null || active!=null || closing || loadingReview || voice.Transcribing) return;
         if(voice.Listening && Hands.IsChecked!=true) {Status("Release the microphone to finish speaking.");return;}
-        if(!ValidModel(Get<TextBox>("Model").Text.Trim())) {
+        if(Request.Text!=localRequest && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
             Expand(true);
             Get<StackPanel>("Options").Visibility=Visibility.Visible;
             Get<TextBox>("Model").Focus();
@@ -344,6 +351,11 @@ partial class Program
         long hwnd=(long)Target.SelectedValue;
         string title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
         string request=Request.Text;
+        bool localOnly=localRequest!=null;
+        if(localOnly && (request!=localRequest || hwnd!=localWindow || mode!="Preview")) {
+            Status("This example is for Preview in the original window. Enter a new request to continue.");
+            return;
+        }
         var intent=System.Text.RegularExpressions.Regex.Match(request.Trim(),
             @"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)\s+(?i:button)[.!]?\z");
         string buttonName=intent.Success?intent.Groups[1].Value.Trim().Trim('"'):null;
@@ -351,7 +363,7 @@ partial class Program
         var provider=providerName=="Codex CLI"?"codex":providerName.ToLowerInvariant();
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
         if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
-        var endpoint=provider=="lmstudio"?Server():"";
+        var endpoint=!localOnly && provider=="lmstudio"?Server():"";
         if(endpoint==null) { Expand(true);Get<StackPanel>("Options").Visibility=Visibility.Visible;return; }
         int limit=(int)Get<ComboBox>("Limit").SelectedItem;
         active=new CancellationTokenSource();
@@ -373,7 +385,7 @@ partial class Program
                 Status("Reading selected window • step "+(i+1));
                 string jpeg=await Task.Run(()=>Desktop.Capture(hwnd),token);
                 string controls="";
-                try { controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
+                try { if(!localOnly) controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
                 catch(System.Windows.Automation.ElementNotAvailableException) { Desktop.Validate(hwnd); }
                 catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
                 Step("Captured selected window");
@@ -385,6 +397,7 @@ partial class Program
                     p=new Plan {op="click",x=point[0],y=point[1],text=""};
                     Step("Matched button by name");
                 } else {
+                    if(localOnly) {Status("Could not find that button. Open Setup guide and try another one.");return;}
                     if(!sharing && (provider!="lmstudio" || endpoint!="")) {
                         active.CancelAfter(Timeout.Infinite);
                         if(MessageBox.Show(win,
@@ -412,7 +425,7 @@ partial class Program
                 }
                 if(mode=="Preview") {
                     if(!await Approve(jpeg,p,title,token)) {Status("Preview cancelled. No input sent.");return;}
-                    Status("Preview only • "+p); receipt="Preview only. No input sent."; return;
+                    Status(localOnly?"Preview complete. Nothing was clicked. Try another button or set up your AI.":"Preview only • "+p); receipt="Preview only. No input sent."; return;
                 }
                 // Unpositioned actions and drags require an unchanged frame.
                 bool localized=p.Point(mode) && p.op!="drag" && p.op!="type";
@@ -450,6 +463,14 @@ partial class Program
             Cleanup(planner);
             elapsed.Stop(); Label(voice.Listening?"Listening":"Ready",voice.Listening?"#F85A2A":"#28A578");
             active.Dispose(); active=null; Busy(false); if(!closing) win.Topmost=true;
+            if(localOnly && !closing) {
+                string message=Get<TextBlock>("Status").Text;
+                localRequest=null;
+                Request.Text=priorRequest;
+                Mode(priorMode);
+                Guide(true);
+                Get<TextBlock>("TourResult").Text=message;
+            }
             if(review && !closing) {
                 Console.Out.WriteLine(receipt);Console.Out.Flush();win.Close();
             }

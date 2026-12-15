@@ -134,6 +134,42 @@
      </StackPanel>
     </DockPanel>
     <StackPanel Name="Details">
+     <StackPanel Name="Welcome" Visibility="Collapsed" Margin="16,4,16,4">
+      <TextBlock Text="Try your first preview" FontSize="22" FontWeight="Bold"/>
+      <TextBlock Text="No account needed. See what Parachuting can find without clicking anything or sending data online." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,15"/>
+      <TextBlock Text="1. Open an app like Calculator" FontWeight="SemiBold"/>
+      <TextBlock Text="Leave it open and choose Refresh." Foreground="{DynamicResource Muted}" Margin="0,3,0,12"/>
+      <TextBlock Text="2. Choose the window" FontWeight="SemiBold" Margin="0,0,0,6"/>
+      <DockPanel>
+       <Button Name="TourRefresh" DockPanel.Dock="Right" Content="Refresh" Margin="6,0,0,0" Background="{DynamicResource Tile}"/>
+       <Grid>
+        <ComboBox Name="TourWindow" TextSearch.TextPath="Value" AutomationProperties.Name="Window to explore">
+         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Name="TourPlaceholder" Text="Choose a window" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Muted}"/>
+       </Grid>
+      </DockPanel>
+      <Button Name="TourRead" Content="Find buttons in this window" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" Padding="6,9" Margin="0,12,0,6" FontWeight="SemiBold"/>
+      <TextBlock Name="TourResult" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,3,0,4"/>
+      <StackPanel Name="TourButtons"/>
+      <Border Background="{DynamicResource Rule}" Height="1" Margin="0,12"/>
+      <Button Name="ShowProviders" Content="Set up OpenAI, Claude or Gemini" Background="{DynamicResource Tile}" FontWeight="SemiBold" Padding="5,8"/>
+      <StackPanel Name="Guide" Visibility="Collapsed" Margin="0,10,0,0">
+       <UniformGrid Columns="3">
+        <Button Name="ChooseOpenAI" Content="OpenAI"/>
+        <Button Name="ChooseClaude" Content="Claude"/>
+        <Button Name="ChooseGemini" Content="Gemini"/>
+       </UniformGrid>
+       <TextBlock Text="Copy this address into your browser and create an API key. Your provider may charge for use." TextWrapping="Wrap" Margin="0,8,0,4"/>
+       <TextBox Name="ProviderSite" IsReadOnly="True" Style="{StaticResource SettingsField}" AutomationProperties.Name="Provider website"/>
+       <TextBlock Text="Search Start for “Edit environment variables for your account”. Under User variables, choose New. Use this name and paste the key as the value." TextWrapping="Wrap" Margin="0,8,0,4"/>
+       <TextBox Name="ProviderVariable" IsReadOnly="True" Style="{StaticResource SettingsField}" AutomationProperties.Name="Windows variable name"/>
+       <TextBlock Text="Click OK in both dialogs. Confirm your choice below, then exit Parachuting and reopen it." TextWrapping="Wrap" Margin="0,8,0,5"/>
+       <Button Name="UseProvider" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}"/>
+      </StackPanel>
+      <Button Name="SkipSetup" Content="Go to Parachuting" Margin="0,6,0,0"/>
+     </StackPanel>
+     <StackPanel Name="Workspace">
      <StackPanel Name="Inputs" Margin="14,0">
       <Border CornerRadius="10" BorderBrush="{DynamicResource Rule}" BorderThickness="1" Background="{DynamicResource Tile}" Padding="5">
        <DockPanel>
@@ -165,6 +201,7 @@
        </Grid>
       </DockPanel>
       <StackPanel Name="Options" Visibility="Collapsed" Margin="0,12,0,0">
+       <Button Name="SetupHelp" Content="Setup guide" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" FontWeight="SemiBold" Margin="0,0,0,10"/>
        <TextBlock Text="Provider and vision model" FontWeight="SemiBold" Margin="0,0,0,6"/>
        <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" Style="{StaticResource SettingsField}" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
        <StackPanel Name="LocalServer" Visibility="Collapsed" Margin="0,6,0,0">
@@ -185,7 +222,7 @@
        </WrapPanel>
        <TextBlock Name="Keys" Foreground="{DynamicResource Muted}" Margin="0,6" TextWrapping="Wrap" FontSize="12"/>
        <Button Name="Wave" Content="Open a WAV recording" Background="{DynamicResource Tile}" Margin="0,4"/>
-       <Button Name="Devices" Content="Choose a mic for OpenAI dictation" Background="{DynamicResource Tile}" Margin="0,4"/>
+       <Button Name="Devices" Content="OpenAI dictation" Background="{DynamicResource Tile}" Margin="0,4"/>
        <StackPanel Name="Dictation" Visibility="Collapsed">
         <ComboBox Name="Device" TextSearch.TextPath="name" ToolTip="{Binding SelectedItem.name,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Microphone for OpenAI dictation">
          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding name}"/></DataTemplate></ComboBox.ItemTemplate>
@@ -211,8 +248,9 @@
        <TextBlock Name="Elapsed" HorizontalAlignment="Right" FontFamily="Consolas" Foreground="{DynamicResource Muted}"/>
       </DockPanel>
      </Border>
+     </StackPanel>
     </StackPanel>
-    <Border Background="{DynamicResource Tile}" CornerRadius="11" Margin="14,0" Padding="11,9">
+    <Border Name="StatusBar" Background="{DynamicResource Tile}" CornerRadius="11" Margin="14,0" Padding="11,9">
      <StackPanel>
       <DockPanel>
        <Button Name="Stop" DockPanel.Dock="Right" Content="■  Stop" Foreground="{DynamicResource Danger}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Top"/>

@@ -3,7 +3,7 @@
 <h1 align="center">Parachuting for Windows</h1>
 <p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Connect OpenAI, Claude or Gemini. Talk to the window you choose.</p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.6">Windows preview</a> ·
+  <a href="https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.7/ParachutingSetup.exe"><strong>Download for Windows</strong></a> ·
   <a href="#first-flight">First flight</a> ·
   <a href="#connect-openai-claude-or-gemini">Connect a provider</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
@@ -28,10 +28,20 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 
 ## First flight
 
-1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.6/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.6/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned. [Upgrade and uninstall instructions](windows/PACKAGING.md) explain how setup preserves your previous installation.
-2. Use Windows x64 with .NET Framework 4.8. The package includes Python. You'll need a vision model separately.
-3. [Connect OpenAI, Claude or Gemini](#connect-openai-claude-or-gemini) and try a request in Preview. You only need one provider.
-4. Try a live mode when you're ready. **Approve once** applies to one action. **Stop** cancels pending work. Hover over Stop to see the registered global shortcut, normally **Ctrl+Alt+F9**.
+<img align="right" width="300" src="assets/first-preview.png" alt="First-run guide with a window picker and a Find buttons in this window button">
+
+**[Download Parachuting for Windows](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.7/ParachutingSetup.exe)**
+
+1. Open **ParachutingSetup.exe** from Downloads. Choose **Install**, then **Open Parachuting**. If you already have a copy, close it first and choose **Update**.
+2. Open **Calculator** from the Windows Start menu. In Parachuting, click **Refresh** and choose **Calculator**.
+3. Select **Find buttons in this window**. Pick one of the names that appears. A red ring shows where the click would land. Nothing is clicked or sent online.
+4. Choose **Back to setup**. You can [connect OpenAI, Claude or Gemini](#connect-openai-claude-or-gemini), or choose **Go to Parachuting** if you already use Codex CLI.
+
+The tour works without an account. To repeat it anytime, open **⚙ → Setup guide**.
+
+<br clear="right">
+
+**Before installing** · Windows x64 and .NET Framework 4.8 are required. This preview is unsigned. Python is included. For a portable copy, [download the ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.7/Parachuting-Windows-x64.zip), extract the entire folder and open **Parachuting.exe**. [Upgrade and uninstall help](windows/PACKAGING.md).
 
 ## Connect OpenAI, Claude or Gemini
 
@@ -47,7 +57,7 @@ Use an image-capable model available to your account. The IDs above are examples
 
 1. **Create a key** using the link in your provider’s row. If Parachuting is already running, exit it from the system tray.
 2. **Save the key in Windows.** Open Start, search for **Edit environment variables for your account**, and open it. Under **User variables**, choose **New**. Copy the variable name from the table into **Variable name** and paste your API key into **Variable value**. Select **OK** to close each dialog.
-3. **Connect the app.** Open Parachuting from Start or the extracted folder. Select **⚙ → Provider and vision model**. Choose the provider first, then enter just the model ID in the field beside it. For Claude, choose **Anthropic**.
+3. **Choose your service.** Open Parachuting and select **Set up OpenAI, Claude or Gemini**. Pick your service and confirm with **Use … in Preview**. Parachuting fills in a model for you. You can change it later in **⚙ → Provider and vision model**, where Claude appears as **Anthropic**.
 
 Keep API keys out of the model field, requests and screenshots. Windows user variables are readable by programs running under your account.
 
@@ -67,7 +77,7 @@ Open **⚙** to switch to dark mode, enable **Ctrl+Space** for push-to-talk or t
 
 <p align="center"><img width="340" src="assets/desktop-dark.png" alt="Parachuting in dark mode with Preview selected"></p>
 
-**Optional OpenAI dictation** uses a separate OpenAI API key and may incur charges. Choose a microphone in settings, start recording, then choose **Send audio to OpenAI** within 60 seconds. Stop discards unsent audio. Review the transcript before running it. The main microphone button still uses Windows speech.
+**Optional OpenAI dictation** uses a separate OpenAI API key and may incur charges. Open **⚙ → OpenAI dictation**. Windows selects your default microphone when available. Start recording, then choose **Send audio to OpenAI** within 60 seconds. Stop discards unsent audio. Review the transcript before running it. The main microphone button still uses Windows speech.
 
 ## What happens after you speak?
 

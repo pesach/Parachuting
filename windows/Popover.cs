@@ -20,6 +20,7 @@ partial class Program
     void Options()
     {
         if(active!=null || loadingReview) return;
+        if(Guiding) Guide(false);
         Expand(true);
         var panel=Get<StackPanel>("Options");
         panel.Visibility=panel.Visibility==Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;

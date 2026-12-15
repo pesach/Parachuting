@@ -308,13 +308,13 @@ public static class Desktop
     }
 
     /// Reports bounded accessibility labels and center coordinates, never UIA field values.
-    public static string Inspect(long hwnd)
+    public static string Inspect(long hwnd, bool localTour=false)
     {
         using (new Pixels())
         {
             var h = new IntPtr(hwnd);
             var t = Lookup(h);
-            Rect r = Current(h,t,false);
+            Rect r = localTour ? Bounds(h) : Current(h,t,false);
             var names = new StringBuilder();
             var other = new StringBuilder();
             var queue = new Queue<AutomationElement>();
@@ -335,6 +335,7 @@ public static class Desktop
                     bool edit = kind == ControlType.Edit;
                     if (!edit) queue.Enqueue(e);
                     if (kind == ControlType.Document || kind == ControlType.Text || !info.IsEnabled) continue;
+                    if (localTour && kind != ControlType.Button) continue;
                     var box = info.BoundingRectangle;
                     if (box.IsEmpty || box.Width<=0 || box.Height<=0) continue;
                     string label = edit ? "text field" : info.Name;

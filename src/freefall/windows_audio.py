@@ -39,9 +39,6 @@ async def record():
     cfg = Config()
     if cfg.base_url("openai") != DEFAULT_BASE_URLS["openai"]:
         return {"error": "Remove the custom OpenAI endpoint to use dictation."}
-    from .windows_keys import use_saved_key
-
-    use_saved_key("openai")
     if not cfg.api_key("openai"):
         return {"error": "Connect OpenAI in settings or use the main microphone for Windows dictation."}
     selected = json.loads(sys.stdin.readline())

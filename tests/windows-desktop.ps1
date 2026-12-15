@@ -7,7 +7,7 @@ $exe = (Resolve-Path -LiteralPath (Join-Path $App 'Parachuting.exe')).Path
 $asm = [Reflection.Assembly]::LoadFile($exe)
 $panel = [Windows.Markup.XamlReader]::Load($asm.GetManifestResourceStream('Panel.xaml'))
 try {
-    foreach ($name in 'Target','Provider','Limit','Device','Models') {
+    foreach ($name in 'Target','Provider','Limit','Device','Models','TourWindow') {
         $box = $panel.FindName($name)
         if (!$box -or !$box.ApplyTemplate()) { throw ('Missing dropdown template for ' + $name) }
         $popup = $box.Template.FindName('PART_Popup',$box)
@@ -26,6 +26,11 @@ try {
         if (!$box.Template.FindName('Tick',$box) -or $box.Template.FindName('Tick',$box).Visibility -ne 'Visible') { throw ('Missing check on ' + $name) }
         $box.IsChecked = $false
         if ($box.Template.FindName('Tick',$box).Visibility -ne 'Collapsed') { throw ('Stale check on ' + $name) }
+    }
+    if (!$panel.FindName('ProviderVariable').IsReadOnly) { throw 'Guide field should not accept credentials' }
+    if ($panel.FindName('Welcome').Visibility -ne 'Collapsed') { throw 'Inactive setup must be hidden' }
+    foreach ($name in 'ChooseOpenAI','ChooseClaude','ChooseGemini','UseProvider','TourRead','SetupHelp') {
+        if (!$panel.FindName($name)) { throw ('Missing setup control ' + $name) }
     }
     $mode = $panel.FindName('Modes')
     if ($mode.Children.Count -ne 3) { throw 'Mode selection missing' }
