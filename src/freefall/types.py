@@ -23,7 +23,8 @@ class DisplayGeometry:
 
     Quartz global coordinates: origin at the top-left of the main display,
     Y grows downward, units are points (not Retina pixels). CGEvent uses this
-    space directly, so no Y flip is needed for injection.
+    space directly, so no Y flip is needed for injection. On Windows all
+    four dimensions use physical desktop pixels and scale is always 1.
     """
 
     display_id: int

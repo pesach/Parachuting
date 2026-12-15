@@ -70,6 +70,10 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
 
 # ---------------------------------------------------------------------- doctor
 def _perm_checks() -> list[tuple[str, str, str]]:
+    if sys.platform == "win32":
+        from .windows_cli import permission_checks
+
+        return permission_checks()
     rows = []
     try:
         import Quartz as Q
@@ -224,6 +228,10 @@ def _port_open(host: str, port: int) -> bool:
 
 
 def cmd_doctor(args) -> int:
+    if sys.platform == "win32":
+        from .windows_cli import doctor
+
+        return doctor()
     cfg = _config_from_args(args)
     print(f"freefall {__version__} doctor\n")
     print("Permissions (granted to the app that runs this terminal):")
@@ -442,6 +450,13 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
 
 def cmd_run(args) -> int:
+    if sys.platform == "win32":
+        from .windows_cli import review
+
+        if args.live and args.provider and split_spec(args.provider)[0] == "fake":
+            print("Scripted models are dry-run only.")
+            return 2
+        return review(args)
     cfg = _config_from_args(args)
     if args.live:
         if split_spec(cfg.provider)[0] == "fake":
@@ -536,7 +551,9 @@ def cmd_bench(args) -> int:
 
 # ------------------------------------------------------------------------ main
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS")
+    windows = sys.platform == "win32"
+    platform = "Windows" if windows else "macOS"
+    p = argparse.ArgumentParser(prog="freefall", description=f"Voice-and-screen computer-use agent for {platform}")
     p.add_argument("--version", action="version", version=f"freefall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -548,29 +565,40 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--exclude-app", action="append", metavar="BUNDLE_ID", help="hide an app from capture")
         sp.add_argument("--capture-backend", default="auto", choices=["auto", "sck", "mss"])
 
-    r = sub.add_parser("run", help="run the agent loop")
-    common(r)
-    r.add_argument("--provider", help="vendor:model, e.g. openrouter:google/gemini-3.1-flash-lite")
-    r.add_argument("--decider", help="local | openai:gpt-6-luna | structured:<provider> | jev")
+    r = sub.add_parser("run", help="run the agent loop", description=(
+        "Open Windows review with --text. Choose a target and start in the panel. "
+        "Use --live to enable individually approved input." if windows else None))
     r.add_argument("--text", help="task text")
-    r.add_argument("--voice", action="store_true", help="listen on the microphone")
-    r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
-    r.add_argument("--stt", help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe")
     mode = r.add_mutually_exclusive_group()
-    mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
-    mode.add_argument("--live", action="store_true", help="inject real input with CGEvent")
-    r.add_argument("--yes-live", action="store_true", help="skip the interactive live-mode confirmation")
-    r.add_argument("--max-turns", type=int)
-    r.add_argument("--fps", type=float)
-    r.add_argument("--runs-dir")
-    r.add_argument("--no-tap", action="store_true", help="do not install the listen-only input tap")
-    r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
+    mode.add_argument("--dry-run", action="store_true", default=True,
+                      help="Preview only (default)" if windows else "print commands, inject nothing (default)")
+    mode.add_argument("--live", action="store_true",
+                      help="enable reviewed input" if windows else "inject real input with CGEvent")
+    if windows:
+        # Preserve the refusal for scripted live commands and legacy confirmation flags.
+        r.add_argument("--provider", help=argparse.SUPPRESS)
+        r.add_argument("--yes-live", action="store_true", help=argparse.SUPPRESS)
+        r.add_argument("--no-tap", action="store_true", help=argparse.SUPPRESS)
+    else:
+        common(r)
+        r.add_argument("--provider", help="vendor:model, e.g. openrouter:google/gemini-3.1-flash-lite")
+        r.add_argument("--decider", help="local | openai:gpt-6-luna | structured:<provider> | jev")
+        r.add_argument("--voice", action="store_true", help="listen on the microphone")
+        r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
+        r.add_argument("--stt", help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe")
+        r.add_argument("--yes-live", action="store_true", help="skip the interactive live-mode confirmation")
+        r.add_argument("--max-turns", type=int)
+        r.add_argument("--fps", type=float)
+        r.add_argument("--runs-dir")
+        r.add_argument("--no-tap", action="store_true", help="do not install the listen-only input tap")
+        r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.set_defaults(func=cmd_run)
 
-    d = sub.add_parser("doctor", help="check permissions, keys and providers")
-    common(d)
-    d.add_argument("--ping", action="store_true", help="send a tiny request to each provider with a key")
-    d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
+    d = sub.add_parser("doctor", help="check local desktop capabilities" if windows else "check permissions, keys and providers")
+    if not windows:
+        common(d)
+        d.add_argument("--ping", action="store_true", help="send a tiny request to each provider with a key")
+        d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
     d.set_defaults(func=cmd_doctor)
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
@@ -607,7 +635,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.set_defaults(func=cmd_serve)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
-    mcp.add_argument("--http", metavar="127.0.0.1:8766")
+    transport = mcp.add_mutually_exclusive_group()
+    transport.add_argument("--http", metavar="127.0.0.1:8766")
+    if windows:
+        transport.add_argument("--desktop", action="store_true", help="open human-reviewed Windows tasks over stdio")
     mcp.set_defaults(func=cmd_mcp)
     return p
 
@@ -659,6 +690,10 @@ def cmd_serve(args):
 
 
 def cmd_mcp(args):
+    if getattr(args, "desktop", False):
+        from .windows import serve_mcp
+
+        return serve_mcp()
     from .mcp import run
     run(args.http)
 
