@@ -1,18 +1,18 @@
 ![Parachuting, a voice and screen assistant for Windows](assets/banner.png)
 
 <h1 align="center">Parachuting for Windows</h1>
-<p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Use your voice and screen with Codex CLI or a supported local or cloud vision model.</p>
+<p align="center"><strong>Talk, it clicks.</strong><br>An open-source alternative to OpenAI Skydive for Windows.<br>Connect OpenAI, Claude or Gemini. Talk to the window you choose.</p>
 <p align="center">
   <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.6">Windows preview</a> ·
   <a href="#first-flight">First flight</a> ·
-  <a href="#choose-your-model">Models</a> ·
+  <a href="#connect-openai-claude-or-gemini">Connect a provider</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
 
 <img align="right" width="340" src="assets/desktop.png" alt="Native Windows panel with the microphone off, Codex CLI selected and Preview active">
 
-Choose an open window. Press and hold the orange microphone or type a request. Parachuting captures that window. It can match a named button locally or ask Codex CLI to propose the next step.
+Choose an open window. Press and hold the orange microphone or type a request. Parachuting captures that window. It can match a named button locally or ask your chosen model to propose the next step.
 
 Try asking **“Where do I change the font?”** or **“Which option is selected?”** You can get an answer without giving the model control. If it proposes a click, look for the red ring on the captured window.
 
@@ -30,9 +30,36 @@ Try asking **“Where do I change the font?”** or **“Which option is selecte
 
 1. Get the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.6/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.6/Parachuting-Windows-x64.zip). Extract the whole ZIP before launching **Parachuting.exe**. The preview is unsigned. [Upgrade and uninstall instructions](windows/PACKAGING.md) explain how setup preserves your previous installation.
 2. Use Windows x64 with .NET Framework 4.8. The package includes Python. You'll need a vision model separately.
-3. Install [Codex CLI](https://developers.openai.com/codex/cli/) and run `codex login`. Check `codex login status` before opening Parachuting. Keep **Codex CLI · default** selected for your first request.
-4. Open a window without sensitive content. Click **↻**, select it, stay in **Preview**, and ask **“What controls can you see?”** Press **Run**.
-5. Try a live mode when you're ready. **Approve once** applies to one action. **Stop** cancels pending work. Hover over Stop to see the registered global shortcut, normally **Ctrl+Alt+F9**.
+3. [Connect OpenAI, Claude or Gemini](#connect-openai-claude-or-gemini) and try a request in Preview. You only need one provider.
+4. Try a live mode when you're ready. **Approve once** applies to one action. **Stop** cancels pending work. Hover over Stop to see the registered global shortcut, normally **Ctrl+Alt+F9**.
+
+## Connect OpenAI, Claude or Gemini
+
+**Pick one provider.** The three options below work with an API key. You don’t need to install Codex CLI.
+
+| Get an API key | Windows variable name | Choose in Parachuting | Example vision model ID |
+| --- | --- | --- | --- |
+| [OpenAI Platform](https://platform.openai.com/api-keys) | `OPENAI_API_KEY` | **OpenAI** | [`gpt-4.1-mini`](https://developers.openai.com/api/docs/models/gpt-4.1-mini) |
+| [Claude Console](https://platform.claude.com/keys/api-keys) | `ANTHROPIC_API_KEY` | **Anthropic** | [`claude-sonnet-5-5`](https://platform.claude.com/docs/en/about-claude/models/overview) |
+| [Google AI Studio](https://aistudio.google.com/apikey) | `GEMINI_API_KEY` | **Gemini** | [`gemini-3.6-flash`](https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash) |
+
+Use an image-capable model available to your account. The IDs above are examples. API usage may incur charges.
+
+1. **Create a key** using the link in your provider’s row. If Parachuting is already running, exit it from the system tray.
+2. **Save the key in Windows.** Open Start, search for **Edit environment variables for your account**, and open it. Under **User variables**, choose **New**. Copy the variable name from the table into **Variable name** and paste your API key into **Variable value**. Select **OK** to close each dialog.
+3. **Connect the app.** Open Parachuting from Start or the extracted folder. Select **⚙ → Provider and vision model**. Choose the provider first, then enter just the model ID in the field beside it. For Claude, choose **Anthropic**.
+
+Keep API keys out of the model field, requests and screenshots. Windows user variables are readable by programs running under your account.
+
+**Already using [Codex CLI](https://developers.openai.com/codex/cli/)?** You can skip the API key steps. Sign in with `codex login` and keep **Codex CLI · default** selected.
+
+### Try your first request
+
+1. Open Calculator, click **↻** in Parachuting and select the Calculator window.
+2. Stay in **Preview**, ask **“Which number is on the display?”** and press **Run**. Check the provider named in the sharing prompt before you approve it.
+3. Compare the answer with Calculator. This checks the model connection without sending clicks or keystrokes. A request like **“Click the Select button”** can be handled locally, so it may skip the model.
+
+If the app reports a missing key, check the variable name and fully exit and reopen Parachuting. If the provider rejects the request, check that the model ID is available to your API project and supports images.
 
 **Voice** uses the installed Windows speech recognizer and default microphone. Hold the microphone button while speaking and release it to submit. Hands-free submits recognized phrases while idle. Say “stop” or use the Stop button to end listening. Minimize to stop and hide in the tray. Double-click the tray icon to return.
 
@@ -61,20 +88,15 @@ flowchart LR
 
 Each step has a four-minute timeout. Take as long as you need to review sharing and action prompts. The default limit is eight approved actions. Choose 1, 4, 8, 12 or 16 in settings. Press **Ctrl+Enter** in the request box to run. During review, focus **Approve once** and press **Enter** or **Y**. Windows calls already in progress can take longer to return. Check the app itself before relying on a model's answer.
 
-## Choose your model
+## Other connection options
 
-| Provider | What to enter |
-| --- | --- |
-| Codex CLI | `default` or a vision model ID available to your signed-in CLI |
-| LM Studio | The loaded vision model ID on the local server at port 1234 |
-| OpenAI | Vision model ID and `OPENAI_API_KEY` |
-| Anthropic | Vision model ID and `ANTHROPIC_API_KEY` |
-| Gemini | Vision model ID and `GEMINI_API_KEY` |
-| OpenRouter | Vision model ID and `OPENROUTER_API_KEY` |
+**Codex CLI** is the default selection. Check your sign-in with `codex login status`. Parachuting starts an ephemeral, read-only CLI request for each step and skips your personal CLI configuration.
 
-Codex CLI runs a separate, ephemeral, read-only request with the selected image. It uses your CLI sign-in and skips your personal CLI configuration. The app asks before sharing data with Codex. Only approve a window you are comfortable sending. For a request like **“Click the Select button”**, a unique accessible match can go straight to local review.
+**OpenRouter** uses `OPENROUTER_API_KEY`. Follow the Windows steps above, select **OpenRouter**, and enter the full vision model ID from OpenRouter.
 
-For the other cloud providers, set credentials in the environment before launching. Keep keys out of the request and model fields. The app asks before sharing captures, control labels, requests and action history with a cloud provider. LM Studio uses localhost by default. Use **Find loaded models** or enter an ID. A custom HTTPS server must end in `/v1`. This option sends no provider key and asks before sharing a capture. Verify where the server processes your data.
+**LM Studio** uses localhost on port 1234 by default. Select **LMStudio**, then **Find loaded models** or enter the model ID. A custom HTTPS server must end in `/v1`. This option sends no provider key and asks before sharing a capture.
+
+**Ollama** is available in the upstream Python engine only. The Windows app has no Ollama option. For a local model in the Windows app, choose **LMStudio**.
 
 The desktop remembers your provider, model, mode, theme and step limit when you close it. Check the mode before running a new task. Custom server addresses, microphone choices and hotkeys are session-only. Settings and limited diagnostic messages are stored in `%LOCALAPPDATA%\Parachuting`.
 
