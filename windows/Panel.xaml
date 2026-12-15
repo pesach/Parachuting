@@ -1,62 +1,138 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- Title="Parachuting" Width="428" SizeToContent="Height" WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
- Topmost="True" Background="#F8F8F8" FontFamily="Segoe UI" Foreground="#222222" FontSize="14">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Parachuting" Width="388" SizeToContent="Height" WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+ WindowStyle="None" AllowsTransparency="True" Topmost="True" Background="Transparent" FontFamily="Segoe UI"
+ Foreground="{DynamicResource Ink}" FontSize="14" UseLayoutRounding="True">
  <Window.Resources>
-  <SolidColorBrush x:Key="Accent" Color="#6655C9" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"/>
+  <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Tile" Color="#F1F2F4"/>
+  <SolidColorBrush x:Key="Ink" Color="#181A21"/>
+  <SolidColorBrush x:Key="Muted" Color="#565E6D"/>
+  <SolidColorBrush x:Key="Rule" Color="#DADCE1"/>
+  <SolidColorBrush x:Key="Accent" Color="#EC4C20"/>
+  <SolidColorBrush x:Key="Danger" Color="#D1274B"/>
   <Style TargetType="Button">
-   <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#CCCCCC"/>
-   <Setter Property="Padding" Value="12,7"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Padding" Value="7,5"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border Name="Edge" CornerRadius="7" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+    <Border Name="Edge" CornerRadius="8" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="#5443AD"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Edge" Property="Opacity" Value=".7"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Edge" Property="Opacity" Value=".48"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Edge" Property="Opacity" Value=".52"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,6"/></Style>
-  <Style TargetType="TextBox"><Setter Property="Padding" Value="8,6"/><Setter Property="BorderBrush" Value="#CCCCCC"/></Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="{DynamicResource Tile}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Padding" Value="5,5"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="Padding" Value="8,5"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+    <Grid>
+     <ToggleButton Name="Toggle" Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+       <Border Name="B" CornerRadius="7" Background="{DynamicResource Tile}" BorderThickness="1" BorderBrush="{DynamicResource Rule}">
+        <TextBlock Text="⌄" Foreground="{DynamicResource Muted}" Margin="0,0,8,4" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+       </Border>
+       <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></ToggleButton.Template>
+     </ToggleButton>
+     <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" Margin="10,5,23,5"/>
+     <Popup Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
+      <Border MinWidth="{Binding ActualWidth,ElementName=Toggle}" MaxWidth="460" MaxHeight="270" Background="White" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+       <ScrollViewer><ItemsPresenter TextElement.Foreground="Black"/></ScrollViewer>
+      </Border>
+     </Popup>
+    </Grid>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
  </Window.Resources>
- <ScrollViewer Background="#F8F8F8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
- <StackPanel Margin="18,14">
-  <DockPanel>
-   <Button Name="Fold" DockPanel.Dock="Right" Content="Collapse" Padding="9,4"/>
-   <TextBlock Name="Mic" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#5141AA" Text="●   Microphone off"/>
-  </DockPanel>
-  <StackPanel Name="Details">
-   <StackPanel Name="Inputs">
-    <TextBlock Margin="0,14,0,6" FontWeight="SemiBold" Text="Target window"/>
-    <DockPanel><Button Name="Refresh" Content="Refresh" DockPanel.Dock="Right" Margin="8,0,0,0"/><ComboBox Name="Target" AutomationProperties.Name="Target window" DisplayMemberPath="Value" SelectedValuePath="Key"/></DockPanel>
-    <TextBlock Margin="0,12,0,6" FontWeight="SemiBold" Text="Provider and vision model"/>
-    <DockPanel><ComboBox Name="Provider" Width="135" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
-    <UniformGrid Name="Modes" Columns="3" Margin="0,15,0,6">
-     <Button Name="Preview" Content="Preview"/><Button Name="BackgroundMode" Content="Background" Margin="4,0"/><Button Name="Drive" Content="Drive"/>
-    </UniformGrid>
-    <TextBlock Name="Hint" Foreground="#555555" TextWrapping="Wrap" FontSize="13"/>
-    <DockPanel Margin="0,15,0,6">
-     <Button Name="Clear" Content="Clear" Padding="7,2" DockPanel.Dock="Right"/>
-     <TextBlock Text="What do you want to do?" FontWeight="SemiBold" VerticalAlignment="Center"/>
+ <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="16" Padding="0,4,0,12">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel>
+    <DockPanel Name="Header" Margin="12,4,9,7" Background="Transparent">
+     <Path Data="M1,10 C1,-2 21,-2 21,10 Q16,7 11,10 Q6,7 1,10 Z M3,11 L10,18 M11,11 L11,18 M19,11 L12,18" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" Fill="{DynamicResource Accent}" VerticalAlignment="Center" Margin="3,0,9,0"/>
+     <TextBlock FontWeight="Bold" Text="Parachuting" VerticalAlignment="Center"/>
+     <Button Name="Dismiss" DockPanel.Dock="Right" Content="✕" ToolTip="Exit" AutomationProperties.Name="Exit"/>
+     <Button Name="Settings" DockPanel.Dock="Right" Content="⚙" FontSize="17" ToolTip="Settings" AutomationProperties.Name="Settings" Padding="5,1"/>
+     <Button Name="Fold" DockPanel.Dock="Right" Content="−" ToolTip="Collapse or expand" AutomationProperties.Name="Collapse or expand"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,5,0">
+      <Ellipse Name="Dot" Width="7" Height="7" Fill="#28A578" Margin="0,0,6,0"/>
+      <TextBlock Name="Mic" Text="Ready" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+     </StackPanel>
     </DockPanel>
-    <TextBox Name="Request" AutomationProperties.Name="Request" Height="76" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="2000"/>
+    <StackPanel Name="Details">
+     <StackPanel Name="Inputs" Margin="14,0">
+      <Border CornerRadius="10" BorderBrush="{DynamicResource Rule}" BorderThickness="1" Background="{DynamicResource Tile}" Padding="5">
+       <DockPanel>
+        <Button Name="Talk" ToolTip="Hold to talk" AutomationProperties.Name="Hold to talk" Padding="0" Width="32" Height="32" VerticalAlignment="Top">
+         <Grid><Ellipse Stroke="{DynamicResource Accent}" StrokeThickness="1.4" Width="30" Height="30"/>
+          <Path Data="M5,1 A3,3 0 0 1 11,1 L11,7 A3,3 0 0 1 5,7 Z M2,6 A6,6 0 0 0 14,6 M8,12 L8,15 M5,15 L11,15" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+        </Button>
+        <Button Name="Run" DockPanel.Dock="Right" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" Content="Run ↵" ToolTip="Run request (Enter)" FontSize="12" FontWeight="SemiBold"/>
+        <Button Name="Clear" DockPanel.Dock="Right" Content="×" Padding="3,0" ToolTip="Clear request" AutomationProperties.Name="Clear request"/>
+        <Grid>
+         <TextBox Name="Request" AutomationProperties.Name="Request" MinHeight="32" MaxHeight="92" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="2000"/>
+         <TextBlock Name="Empty" Text="Ask Parachuting to do something" IsHitTestVisible="False" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="13"/>
+        </Grid>
+       </DockPanel>
+      </Border>
+      <Border Background="{DynamicResource Tile}" CornerRadius="9" Padding="2" Margin="0,12,0,0">
+       <UniformGrid Name="Modes" Columns="3">
+        <Button Name="Preview" Content="Preview"/><Button Name="BackgroundMode" Content="Background" Padding="1,4"/><Button Name="Drive" Content="Drive"/>
+       </UniformGrid>
+      </Border>
+      <TextBlock Name="Hint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,7,0,10" FontSize="13"/>
+      <DockPanel>
+       <Button Name="Refresh" DockPanel.Dock="Right" Content="↻" FontSize="17" ToolTip="Refresh windows" AutomationProperties.Name="Refresh windows" Margin="6,0,0,0" Padding="6,1"/>
+       <Grid>
+        <ComboBox Name="Target" AutomationProperties.Name="Target window" DisplayMemberPath="Value" SelectedValuePath="Key" TextSearch.TextPath="Value"/>
+        <TextBlock Name="Pick" Text="Choose a window" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Muted}"/>
+       </Grid>
+      </DockPanel>
+      <StackPanel Name="Options" Visibility="Collapsed" Margin="0,12,0,0">
+       <TextBlock Text="Provider and vision model" FontWeight="SemiBold" Margin="0,0,0,6"/>
+       <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
+       <WrapPanel Margin="0,10,0,2">
+        <CheckBox Name="Dark" Content="Dark mode" Foreground="{DynamicResource Ink}" Margin="0,0,18,0"/>
+        <CheckBox Name="Shortcut" Content="Ctrl+Space to talk" Foreground="{DynamicResource Ink}"/>
+       </WrapPanel>
+       <TextBlock Name="Keys" Foreground="{DynamicResource Muted}" Margin="0,6" TextWrapping="Wrap" FontSize="12"/>
+       <Button Name="Wave" Content="Open a WAV recording" Background="{DynamicResource Tile}" Margin="0,4"/>
+       <Button Name="Hide" Content="Minimize to tray" Background="{DynamicResource Tile}" Margin="0,4"/>
+      </StackPanel>
+     </StackPanel>
+     <DockPanel Name="AudioBar" Margin="15,10,15,0">
+      <CheckBox Name="Hands" Content="Hands-free" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" FontSize="12"/>
+      <Button Name="ModelLink" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" FontSize="12" MaxWidth="223" Padding="0,3" ToolTip="Change provider or model" />
+     </DockPanel>
+     <StackPanel Name="Review" Margin="14,0" Visibility="Collapsed">
+      <ScrollViewer Name="Zoom" MaxHeight="270" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"><Image Name="Shot" MaxHeight="270" Stretch="Uniform" ToolTip="Click to enlarge or restore" Cursor="Hand"/></ScrollViewer>
+      <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto"><TextBlock Name="Action" TextWrapping="Wrap" Margin="0,8"/></ScrollViewer>
+      <Button Name="Allow" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" FontWeight="SemiBold" Content="Approve once"/>
+     </StackPanel>
+     <Border BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="14,12,14,6">
+      <DockPanel>
+       <TextBlock Text="Now" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" FontSize="13"/>
+       <TextBlock Name="Elapsed" HorizontalAlignment="Right" FontFamily="Consolas" Foreground="{DynamicResource Muted}"/>
+      </DockPanel>
+     </Border>
+    </StackPanel>
+    <Border Background="{DynamicResource Tile}" CornerRadius="11" Margin="14,0" Padding="11,9">
+     <StackPanel>
+      <DockPanel>
+       <Button Name="Stop" DockPanel.Dock="Right" Content="■  Stop" Foreground="{DynamicResource Danger}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Top"/>
+       <ScrollViewer MaxHeight="122" VerticalScrollBarVisibility="Auto"><TextBlock Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite"/></ScrollViewer>
+      </DockPanel>
+      <StackPanel Name="Timeline"/>
+     </StackPanel>
+    </Border>
    </StackPanel>
-   <DockPanel Margin="0,10,0,12">
-    <Button Name="Talk" Content="Hold to talk" Width="146"/>
-    <CheckBox Name="Hands" Content="Hands-free" VerticalAlignment="Center" Margin="16,0,0,0"/>
-   </DockPanel>
-   <StackPanel Name="Review" Visibility="Collapsed">
-    <Image Name="Shot" MaxHeight="200" Stretch="Uniform"/>
-    <ScrollViewer MaxHeight="115" VerticalScrollBarVisibility="Auto"><TextBlock Name="Action" TextWrapping="Wrap" Margin="0,7"/></ScrollViewer>
-    <Button Name="Allow" Background="{StaticResource Accent}" Foreground="White" Margin="0,0,0,8" Content="Approve once"/>
-   </StackPanel>
-  </StackPanel>
-  <DockPanel>
-   <Button Name="Stop" DockPanel.Dock="Right" Content="Stop" Foreground="#BA302A" Margin="8,0,0,0" ToolTip="Ctrl+Alt+F9"/>
-   <Button Name="Run" Background="{StaticResource Accent}" Foreground="White" FontWeight="SemiBold" Content="Run"/>
-  </DockPanel>
-  <ScrollViewer MaxHeight="126" VerticalScrollBarVisibility="Auto"><TextBlock Name="Status" Margin="0,10,0,0" Foreground="#444444" TextWrapping="Wrap" Text="Choose a window. Ctrl+Alt+F9 stops a task."/></ScrollViewer>
- </StackPanel>
- </ScrollViewer>
+  </ScrollViewer>
+ </Border>
 </Window>

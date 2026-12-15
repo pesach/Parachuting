@@ -18,7 +18,7 @@ using System.Windows.Media.Imaging;
 using UniformGridAlias = System.Windows.Controls.Primitives.UniformGrid;
 using Forms = System.Windows.Forms;
 
-class Program
+partial class Program
 {
     [DllImport("user32",SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,int mods,int key);
     [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr h,int id);
@@ -40,15 +40,16 @@ class Program
     {
         folded=!open;
         Get<StackPanel>("Details").Visibility=open?Visibility.Visible:Visibility.Collapsed;
-        Btn("Fold").Content=open?"Collapse":"Expand";
-        win.Width=open?428:315;
+        Btn("Fold").Content=open?"−":"+";
+        Get<StackPanel>("Timeline").Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        win.Width=open?388:342;
     }
     void Refresh()
     {
         try {
             Target.ItemsSource=Desktop.Windows();
             Target.SelectedIndex=-1;
-            Status(Target.Items.Count==0?"No eligible windows. Open an app and refresh.":"Choose a window. "+stopKey+" stops a task.");
+            Status(Target.Items.Count==0?"No eligible windows. Open an app and refresh.":"Choose a window to get started.");
         } catch { Status("Could not list windows. Try Refresh."); }
     }
     void Mode(string selected)
@@ -56,20 +57,22 @@ class Program
         mode=selected;
         foreach(Button b in Get<UniformGridAlias>("Modes").Children) {
             bool on=(string)b.Content==mode;
-            b.Background=on?(Brush)win.Resources["Accent"]:Brushes.White;
-            b.Foreground=on?Brushes.White:Brushes.Black;
+            b.Background=on?(Brush)win.Resources["Surface"]:Brushes.Transparent;
+            b.Foreground=(Brush)win.Resources["Ink"];
+            b.FontWeight=on?FontWeights.Bold:FontWeights.Normal;
         }
-        Get<TextBlock>("Hint").Text=mode=="Preview"?"Show the first proposed action without sending input.":
+        Get<TextBlock>("Hint").Text=mode=="Preview"?"See the next step without sending input.":
             mode=="Background"?"Use supported controls only. Typing replaces a field.":"Uses your mouse and keyboard. Approve each action.";
     }
     void Show()
     {
-        win.Show(); win.WindowState=WindowState.Normal; Expand(true); win.Activate();
+        win.Show(); win.WindowState=WindowState.Normal; Expand(true); win.Activate(); Fit();
     }
     void Cancel()
     {
         if(loadingReview && !closing) { win.Close(); return; }
         if(active!=null) active.Cancel();
+        shortcutHeld=false;
         if(approval!=null) approval.TrySetResult(false);
         Hands.IsChecked=false;
         voice.Stop();
@@ -77,7 +80,12 @@ class Program
     }
     void AudioStatus(string message)
     {
-        Get<TextBlock>("Mic").Text=voice.Listening?"●   Listening":"●   Microphone off";
+        if(voice.Listening) Label("Listening","#F85A2A");
+        else if(voice.Transcribing || message=="Finishing dictation") Label("Transcribing","#EC8D15");
+        else if(active==null) Label("Ready","#28A578");
+        Btn("Talk").IsEnabled=!voice.Transcribing && active==null && Hands.IsChecked!=true;
+        Btn("Wave").IsEnabled=!voice.Listening && !voice.Transcribing;
+        Hands.IsEnabled=!voice.Transcribing && (active==null || Hands.IsChecked==true);
         if(!voice.Listening) Hands.IsChecked=false;
         if(active==null) Status(message);
     }
@@ -104,6 +112,7 @@ class Program
         foreach(Button b in Get<UniformGridAlias>("Modes").Children)
             b.Click+=delegate { Mode((string)b.Content); };
         Mode("Preview");
+        BindPanel();
         Btn("Refresh").Click+=delegate { Refresh(); };
         Btn("Clear").Click+=delegate { Request.Clear(); Request.Focus(); };
         Btn("Fold").Click+=delegate { Expand(folded); };
@@ -133,6 +142,7 @@ class Program
                 Btn("Stop").ToolTip=stopKey;
                 break;
             }
+            Get<TextBlock>("Keys").Text=hotkey?"Stop with "+stopKey+" or press Esc twice.":"Global shortcut unavailable. Use Stop." ;
             Refresh();
             if(!hotkey) Status("Global stop unavailable ("+error+"). Use Stop or Esc here.");
             if(review) {
@@ -161,7 +171,8 @@ class Program
         tray.Visible=true;
         win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized) {Cancel(); if(!closing) win.Hide();} };
         win.Closing+=delegate {
-            closing=true; Cancel(); voice.Dispose();
+            closing=true; pulse.Stop(); Cancel(); voice.Dispose();
+            if(shortcutRegistered) UnregisterHotKey(new WindowInteropHelper(win).Handle,2);
             if(hotkey) UnregisterHotKey(new WindowInteropHelper(win).Handle,1);
             tray.Dispose();
         };
@@ -169,6 +180,13 @@ class Program
     IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled)
     {
         if(msg==0x312 && w.ToInt32()==1) {Cancel();handled=true;}
+        if(msg==0x312 && w.ToInt32()==2 && shortcutRegistered) {
+            handled=true;
+            if(!closing && !loadingReview && active==null && !voice.Listening && !voice.Transcribing) {
+                if(Target.SelectedIndex<0) {Show();Status("Choose a window before using push to talk.");}
+                else { shortcutHeld=true;voice.Start(false); }
+            }
+        }
         return IntPtr.Zero;
     }
 
@@ -253,8 +271,12 @@ class Program
     {
         Show();
         Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
+        Label(mode=="Preview"?"Preview":"Waiting for you","#E69C0A");
+        Get<Image>("Shot").Stretch=Stretch.Uniform;
+        Get<Image>("Shot").MaxHeight=270;
+        Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
         Get<Image>("Shot").Source=Picture(jpeg,plan);
-        Get<TextBlock>("Action").Text=mode+" • "+title+"\n"+plan;
+        Get<TextBlock>("Action").Text=mode+" • "+title+"\n"+(mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:plan.ToString());
         Get<StackPanel>("Review").Visibility=Visibility.Visible;
         bool preview=mode=="Preview";
         Btn("Allow").Content=preview?"Back to request":"Approve once";
@@ -274,6 +296,7 @@ class Program
     }
     void Busy(bool value)
     {
+        Btn("Settings").IsEnabled=Btn("ModelLink").IsEnabled=!value;
         Get<StackPanel>("Inputs").IsEnabled=!value;
         Btn("Run").IsEnabled=!value;
         Btn("Talk").IsEnabled=!value && Hands.IsChecked!=true;
@@ -281,7 +304,15 @@ class Program
     }
     async void Run()
     {
-        if(active!=null || closing || loadingReview) return;
+        if(active!=null || closing || loadingReview || voice.Transcribing) return;
+        if(voice.Listening && Hands.IsChecked!=true) {Status("Release the microphone to finish speaking.");return;}
+        if(String.IsNullOrWhiteSpace(Get<TextBox>("Model").Text)) {
+            Expand(true);
+            Get<StackPanel>("Options").Visibility=Visibility.Visible;
+            Get<TextBox>("Model").Focus();
+            Status("Enter the vision model name before running.");
+            return;
+        }
         if(Target.SelectedValue==null || String.IsNullOrWhiteSpace(Request.Text)) {
             Expand(true);Status("Select a window and enter or speak a request."); return;
         }
@@ -294,6 +325,10 @@ class Program
         active=new CancellationTokenSource(TimeSpan.FromMinutes(4));
         var token=active.Token;
         Busy(true);
+        elapsed.Restart(); lastStep=TimeSpan.Zero;
+        Get<StackPanel>("Timeline").Children.Clear();
+        Get<StackPanel>("Options").Visibility=Visibility.Collapsed;
+        Label("Working","#F85A2A");
         var history=new List<string>();
         string receipt="Task stopped or failed.";
         try {
@@ -305,16 +340,19 @@ class Program
             }
             for(int i=0;i<8;i++) {
                 token.ThrowIfCancellationRequested();
+                Label("Reading","#F85A2A");
                 Status("Reading selected window • step "+(i+1));
                 string jpeg=await Task.Run(()=>Desktop.Capture(hwnd),token);
                 string controls="";
                 try { controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
                 catch(System.Windows.Automation.ElementNotAvailableException) { Desktop.Validate(hwnd); }
                 catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
+                Step("Captured selected window"); Label("Thinking","#F85A2A");
                 Status("Waiting for "+provider+" • step "+(i+1));
                 var p=await Task.Run(()=>Think(new {spec,request,mode,jpeg,controls,history},token),token);
                 token.ThrowIfCancellationRequested();
                 if(p==null || p.error!=null) { Status(p==null?"Planner exited without a response.":p.error); return; }
+                Step("Received model response");
                 if(p.op=="done") {
                     Status("Model response • "+p.text);
                     receipt="Model responded after "+history.Count+" approved actions. Check the window for results.";
@@ -324,10 +362,14 @@ class Program
                     await Approve(jpeg,p,title,token);
                     Status("Preview only • "+p); receipt="Preview only. No input sent."; return;
                 }
-                Desktop.Validate(hwnd);
+                // CPU inference can outlast the frame lease. A new, identical capture
+                // is required before the person reviews it and again before input.
+                string fresh=await Task.Run(()=>Desktop.Capture(hwnd),token);
+                token.ThrowIfCancellationRequested();
+                if(fresh!=jpeg) {Status("The window changed while planning. Run again for a new preview.");return;}
                 if(!await Approve(jpeg,p,title,token)) {Status("Action cancelled.");return;}
                 token.ThrowIfCancellationRequested();
-                Status("Checking target before input…");
+                Label("Working","#F85A2A"); Status("Checking target before input…");
                 if(mode=="Drive") win.Topmost=false;
                 string result=await Task.Run(()=> {
                     Desktop.Validate(hwnd);
@@ -336,6 +378,7 @@ class Program
                     return Desktop.Execute(hwnd,mode,p.op,p.x,p.y,p.text,p.amount,token);
                 },token);
                 win.Topmost=true;
+                Step(result);
                 history.Add(p+" • "+result);
                 await Task.Delay(500,token);
             }
@@ -345,6 +388,7 @@ class Program
             Status(token.IsCancellationRequested?"Stopped or timed out. Check the target.":
                 e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.");
         } finally {
+            elapsed.Stop(); Label(voice.Listening?"Listening":"Ready",voice.Listening?"#F85A2A":"#28A578");
             active.Dispose(); active=null; Busy(false); if(!closing) win.Topmost=true;
             if(review && !closing) {
                 Console.Out.WriteLine(receipt);Console.Out.Flush();win.Close();
@@ -356,7 +400,9 @@ class Program
     {
         var app=new Application();
         var ui=new Program(args.Length==1 && args[0]=="--review");
-        if(args.Length==2 && args[0]=="--export-panel") {
+        if(args.Length==2 && (args[0]=="--export-panel" || args[0]=="--export-dark")) {
+            ui.exportOnly=true;
+            if(args[0]=="--export-dark") ui.Get<CheckBox>("Dark").IsChecked=true;
             // Render only the native idle panel. No screen pixels or open-window titles are exported.
             ui.win.ShowInTaskbar=false;
             ui.win.Left=-32000; ui.win.Top=-32000;
