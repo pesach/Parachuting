@@ -15,11 +15,13 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
 ]
-# Exact pins on purpose: this tool injects input into your Mac, so the
+# Exact pins on purpose: this tool injects input on your desktop, so the
 # dependency set is fixed and reviewed. Bump deliberately.
 dependencies = [
   # MCP SDK and its additional runtime dependencies
   "mcp==1.26.0",
+  "pywin32==312; sys_platform == 'win32'",
+  "colorama==0.4.6; sys_platform == 'win32'",
   "annotated-types==0.8.0",
   "attrs==26.1.0",
   "cffi==2.1.1",
