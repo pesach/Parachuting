@@ -442,7 +442,7 @@ public static partial class Desktop
             current.BoundingRectangle.Contains(point), "Control changed before action.");
     }
 
-    static string Background(IntPtr h, Target t, Rect r, string op, Point p, string text, int amount, System.Threading.CancellationToken token)
+    static string Background(IntPtr h, Target t, Rect r, string op, Point p, string text, int amount, System.Threading.CancellationToken token, bool hadFocus)
     {
         var root = AutomationElement.FromHandle(h);
         var walker = TreeWalker.ControlViewWalker;
@@ -537,13 +537,23 @@ public static partial class Desktop
                     "The selected edit field changed or is not writable.");
                 Check(h,t,r);
                 token.ThrowIfCancellationRequested();
+                // Some providers publish the value asynchronously. Only retry the
+                // read, never the write. An uncertain result still stops the task.
                 value.SetValue(text);
+                var wait=Stopwatch.StartNew();
                 try {
-                    Check(h,t,r);
-                    ValidateAction(e,root,point);
-                    if(e.Current.ControlType==ControlType.Edit && value.Current.Value==text)
-                        return "Verified field contents.";
+                    while(!token.IsCancellationRequested) {
+                        if(!hadFocus && GetForegroundWindow()==h)
+                            throw new DispatchedException("Field replacement sent. The target took focus, so the task stopped.");
+                        Check(h,t,r);
+                        ValidateAction(e,root,point);
+                        if(e.Current.ControlType!=ControlType.Edit) break;
+                        if(value.Current.Value==text) return "Verified field contents.";
+                        int remaining=150-(int)wait.ElapsedMilliseconds;
+                        if(remaining<=0 || token.WaitHandle.WaitOne(Math.Min(25,remaining))) break;
+                    }
                 }
+                catch (DispatchedException) {throw;}
                 catch (ElementNotAvailableException) {}
                 catch (InvalidOperationException) {}
                 catch (COMException) {}
@@ -724,7 +734,7 @@ public static partial class Desktop
                     "Point outside visible window.");
             if (mode=="Background") {
                 bool hadFocus=GetForegroundWindow()==h;
-                var result=Background(h,t,r,op,p,text,amount,token);
+                var result=Background(h,t,r,op,p,text,amount,token,hadFocus);
                 if(!hadFocus) {
                     // UI Automation providers can activate the app asynchronously.
                     for(int i=0;i<9;++i) {

@@ -64,6 +64,16 @@ public static partial class Desktop
         return ProcessPath(Owner(new IntPtr(hwnd)),false);
     }
 
+    // Several Store apps may share one frame host. Its path is safe for a broad
+    // privacy block, but cannot identify a unique app for reusable preferences.
+    public static bool CanBindApp(string path)
+    {
+        if(String.IsNullOrWhiteSpace(path)) return false;
+        string name=Path.GetFileName(path);
+        return !String.IsNullOrWhiteSpace(name) &&
+            !String.Equals(name,"ApplicationFrameHost.exe",StringComparison.OrdinalIgnoreCase);
+    }
+
     // Match all copies by image name so app updates and versioned install directories stay blocked.
     static bool Blocked(string app)
     {
@@ -102,7 +112,9 @@ partial class Program
     {
         var section=new StackPanel {Margin=new Thickness(0,10,0,8)};
         var header=new TextBlock {Text="Never share",FontWeight=FontWeights.SemiBold};
-        var hint=new TextBlock {Text="Block capture and control for all windows with the same executable name.",
+        const string ordinaryHint="Block capture and control for all windows with the same executable name.";
+        const string hostHint="Several Store apps share ApplicationFrameHost.exe. Blocking it affects all apps using this host.";
+        var hint=new TextBlock {Text=ordinaryHint,
             TextWrapping=TextWrapping.Wrap,FontSize=12,Margin=new Thickness(0,4,0,6)};
         hint.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
         var add=new Button {Content="Block selected app"};
@@ -116,6 +128,7 @@ partial class Program
         Action render=null;
         render=delegate {
             rows.Children.Clear();
+            hint.Text=ordinaryHint;
             add.IsEnabled=false;
             add.ToolTip=null;
             add.Content="Select a window to block its app";
@@ -123,16 +136,17 @@ partial class Program
                 var names=Desktop.Exclusions();
                 Array.Sort(names,StringComparer.OrdinalIgnoreCase);
                 foreach(string name in names) {
-                    var allow=new Button {Content="Unblock",ToolTip=name};
+                    string label=Desktop.CanBindApp(name)?name:"All apps using ApplicationFrameHost.exe";
+                    var allow=new Button {Content="Unblock",ToolTip=label};
                     allow.SetResourceReference(Button.BackgroundProperty,"Tile");
                     var row=new DockPanel {Margin=new Thickness(0,5,0,0)};
                     DockPanel.SetDock(allow,Dock.Right);
                     row.Children.Add(allow);
-                    row.Children.Add(new TextBlock {Text=name,ToolTip=name,TextTrimming=TextTrimming.CharacterEllipsis,
+                    row.Children.Add(new TextBlock {Text=label,ToolTip=label,TextWrapping=TextWrapping.Wrap,
                         VerticalAlignment=VerticalAlignment.Center});
                     rows.Children.Add(row);
                     allow.Click+=delegate {
-                        if(MessageBox.Show(win,"Allow capture and control of "+name+" again?","Remove block",
+                        if(MessageBox.Show(win,"Allow capture and control of "+label+" again?","Remove block",
                             MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
                         try {Desktop.AllowApp(name);Status("Removed app from Never share.");}
                         catch(Exception) {Status("Could not remove this block. Check Windows permissions.");}
@@ -143,8 +157,11 @@ partial class Program
                 long hwnd=(long)Target.SelectedValue;
                 string app=Path.GetFileName(Desktop.AppPath(hwnd));
                 bool blocked=Desktop.IsExcluded(hwnd);
-                add.Content=new TextBlock {Text=(blocked?"Blocked · ":"Block ")+app,TextTrimming=TextTrimming.CharacterEllipsis};
-                add.ToolTip=app;
+                bool shared=!Desktop.CanBindApp(app);
+                if(shared) hint.Text=hostHint;
+                add.Content=new TextBlock {Text=(blocked?"Blocked · ":"Block ")+(shared?"all apps using this host":app),
+                    TextTrimming=TextTrimming.CharacterEllipsis};
+                add.ToolTip=shared?hostHint:app;
                 add.IsEnabled=!blocked;
             } catch(Exception) {Status("Cannot check app privacy. Refresh and choose a window again.");}
         };
@@ -152,12 +169,24 @@ partial class Program
         Target.SelectionChanged+=delegate {if(section.IsVisible) render();};
         add.Click+=delegate {
             if(Target.SelectedValue==null) return;
+            bool shared;
             try {
-                Desktop.Exclude((long)Target.SelectedValue);
-                if(watched!=null && Desktop.IsExcluded(watched.Window)) StopWatch("Watch stopped. App blocked.");
-                Status("App blocked. Parachuting cannot capture or control it.");
-                render();
-            } catch(Exception) {Status("Could not block this app. Refresh and check Windows permissions.");}
+                long hwnd=(long)Target.SelectedValue;
+                shared=!Desktop.CanBindApp(Desktop.AppPath(hwnd));
+                if(shared && MessageBox.Show(win,hostHint+" Block all these apps?","Block shared host",
+                    MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                Desktop.Exclude(hwnd);
+            } catch(Exception) {Status("Could not block this app. Refresh and check Windows permissions.");return;}
+
+            // A watch may have closed since its last poll. The block already succeeded.
+            if(watched!=null) {
+                bool blocked;
+                try {blocked=Desktop.IsExcluded(watched.Window);}
+                catch(Exception) {blocked=false; StopWatch("Watch ended. Window unavailable.");}
+                if(blocked) StopWatch("Watch stopped. App blocked.");
+            }
+            Status(shared?"All apps using ApplicationFrameHost.exe are blocked.":"App blocked. Parachuting cannot capture or control it.");
+            render();
         };
     }
 
