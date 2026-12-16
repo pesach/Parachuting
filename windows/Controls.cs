@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
 
-public static class Desktop
+public static partial class Desktop
 {
     [StructLayout(LayoutKind.Sequential)]
     struct Rect { public int Left, Top, Right, Bottom; }
@@ -70,7 +70,7 @@ public static class Desktop
     {
         int pid, cloak;
         int thread = GetWindowThreadProcessId(h, out pid);
-        if (thread == 0 || pid == Self || !IsWindowVisible(h) || !IsWindowEnabled(h) ||
+        if (thread == 0 || pid == Self || !IsWindowVisible(h) || !IsWindowEnabled(h) || IsShellSurface(h) ||
             IsIconic(h) || GetAncestor(h, 2) != h ||
             DwmGetWindowAttribute(h, 14, out cloak, 4) != 0 || cloak != 0) return null;
         try
@@ -125,7 +125,7 @@ public static class Desktop
         return list;
     }
 
-    static Target Lookup(IntPtr h)
+    static Target Owner(IntPtr h)
     {
         Target t;
         Target current = Identify(h);
@@ -133,6 +133,16 @@ public static class Desktop
             Require(Targets.TryGetValue(h.ToInt64(), out t) && Same(t, current),
                 "The target changed, closed or is unavailable. Select it again.");
         return t;
+    }
+
+    // Every capture, inspection, watch poll, and input dispatch resolves the
+    // owner again. A queued task cannot outlive a change to the privacy list.
+    static Target Lookup(IntPtr h)
+    {
+        Target target=Owner(h);
+        string app=Path.GetFileName(ProcessPath(target,true));
+        Require(!Blocked(app),"This app is on your Never share list. Review it in Settings.");
+        return target;
     }
 
     /// Compare by reference before and after refreshing the list to detect a reused handle.
@@ -506,11 +516,14 @@ public static class Desktop
                     continue;
                 }
                 var step = (amount>0)==horizontal ? ScrollAmount.SmallIncrement : ScrollAmount.SmallDecrement;
+                bool initiallyFocused=GetForegroundWindow()==h;
                 for (int i=0;i<Math.Abs(amount);++i)
                 {
                     ValidateAction(e,root,point);
                     Check(h,t,r);
                     token.ThrowIfCancellationRequested();
+                    if(i>0 && !initiallyFocused && GetForegroundWindow()==h)
+                        throw new DispatchedException("Scrolling stopped because the target took focus.");
                     scroll.Scroll(horizontal ? step : ScrollAmount.NoAmount, horizontal ? ScrollAmount.NoAmount : step);
                 }
                 return horizontal ? "Requested horizontal scroll." : "Requested vertical scroll.";
@@ -525,7 +538,17 @@ public static class Desktop
                 Check(h,t,r);
                 token.ThrowIfCancellationRequested();
                 value.SetValue(text);
-                return "Set field contents.";
+                try {
+                    Check(h,t,r);
+                    ValidateAction(e,root,point);
+                    if(e.Current.ControlType==ControlType.Edit && value.Current.Value==text)
+                        return "Verified field contents.";
+                }
+                catch (ElementNotAvailableException) {}
+                catch (InvalidOperationException) {}
+                catch (COMException) {}
+                catch (UnauthorizedAccessException) {}
+                throw new DispatchedException("Field replacement sent but not verified. Check the field before continuing.");
             }
             if (atRoot) break;
         }
@@ -583,8 +606,49 @@ public static class Desktop
             Require(GetAsyncKeyState(vk)>=0, "Release modifiers, approval keys and mouse buttons before Drive.");
         Require(GetForegroundWindow()==h, "The selected window lost focus.");
         token.ThrowIfCancellationRequested();
-        Require(SendInput((uint)events.Length, events, Marshal.SizeOf(typeof(Input)))==events.Length,
-            "Windows rejected input or accepted only part of it. Check the target before retrying.");
+        uint accepted=SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)));
+        Require(accepted>0,"Windows rejected the input. Check the target.");
+        if(accepted!=events.Length)
+            throw new DispatchedException("Windows accepted partial input. Check the target before continuing.");
+    }
+
+    public sealed class DispatchedException : InvalidOperationException
+    {
+        public DispatchedException(string message) : base(message) {}
+    }
+
+    // SendInput counts accepted records, not characters received by an editor.
+    // Pace complete Unicode scalars and stop on a changed edit rather than retrying.
+    static void TypeAtCaret(IntPtr h, Target t, Rect r, AutomationElement root, AutomationElement focus,
+        string text, System.Threading.CancellationToken token)
+    {
+        var kind=focus.Current.ControlType;
+        Require(kind==ControlType.Edit || kind==ControlType.Document,"Focus an editable text field first.");
+        int sent=0;
+        try {
+            while(sent<text.Length) {
+                token.ThrowIfCancellationRequested();
+                Require(Automation.Compare(Focus(root),focus) && focus.Current.HasKeyboardFocus &&
+                    focus.Current.IsEnabled && focus.Current.ControlType==kind,"The focused field changed.");
+                char first=text[sent];
+                bool pair=Char.IsHighSurrogate(first);
+                var events=new Input[pair?4:2];
+                events[0]=Keyboard(0,first,4);
+                events[1]=Keyboard(0,first,6);
+                if(pair) {
+                    events[2]=Keyboard(0,text[sent+1],4);
+                    events[3]=Keyboard(0,text[sent+1],6);
+                }
+                Send(h,t,r,token,events);
+                sent+=pair?2:1;
+                if(sent<text.Length) token.WaitHandle.WaitOne(10);
+            }
+        }
+        catch (DispatchedException) {throw;}
+        catch (Exception) {
+            if(sent==0) throw;
+            throw new DispatchedException("Typing stopped after partial input. Check the field before continuing.");
+        }
     }
 
     static void CheckPointer(IntPtr h, Point point)
@@ -639,7 +703,13 @@ public static class Desktop
             if (op=="type")
             {
                 Require(!String.IsNullOrEmpty(text) && text.Length<=2000, "Invalid text length.");
-                foreach (char c in text) Require(!Char.IsControl(c), "Send control keys separately.");
+                for(int i=0;i<text.Length;++i) {
+                    Require(!Char.IsControl(text[i]),"Send control keys separately.");
+                    if(Char.IsSurrogate(text[i])) {
+                        Require(Char.IsSurrogatePair(text,i),"Invalid Unicode text.");
+                        ++i;
+                    }
+                }
             }
             if (op=="key") Require(mode=="Drive", "Keys require Drive mode.");
             var stroke = op=="key" ? KeyStroke(text) : null;
@@ -652,7 +722,19 @@ public static class Desktop
             if (pointer || mode=="Background")
                 Require(x>=0 && y>=0 && x<r.Right-r.Left && y<r.Bottom-r.Top && InVisibleFrame(h,p),
                     "Point outside visible window.");
-            if (mode=="Background") return Background(h,t,r,op,p,text,amount,token);
+            if (mode=="Background") {
+                bool hadFocus=GetForegroundWindow()==h;
+                var result=Background(h,t,r,op,p,text,amount,token);
+                if(!hadFocus) {
+                    // UI Automation providers can activate the app asynchronously.
+                    for(int i=0;i<9;++i) {
+                        if(GetForegroundWindow()==h)
+                            throw new DispatchedException("Background action sent. The target took focus, so the task stopped.");
+                        if(token.WaitHandle.WaitOne(25)) break;
+                    }
+                }
+                return result;
+            }
 
             token.ThrowIfCancellationRequested();
             if (GetForegroundWindow()!=h)
@@ -702,13 +784,7 @@ public static class Desktop
                 }
                 else
                 {
-                    var events = new List<Input>();
-                    foreach (char c in text)
-                    {
-                        events.Add(Keyboard(0,c,4));
-                        events.Add(Keyboard(0,c,6));
-                    }
-                    Send(h,t,r,token,events.ToArray());
+                    TypeAtCaret(h,t,r,root,focus,text,token);
                 }
             }
             return "Sent " + op + " to selected window.";
