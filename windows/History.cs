@@ -11,12 +11,15 @@ partial class Program
         public string Request, Title, Mode, Summary;
         public int Steps;
         public long Hwnd;
+        public string App, Button;
     }
 
     readonly List<TaskRecord> taskHistory = new List<TaskRecord>();
 
     void BindHistory()
     {
+        Btn("HistoryBtn").ToolTip="Recent tasks, saved routines and app notes";
+        Btn("ClearHistory").ToolTip="Clear recent tasks only";
         Btn("HistoryBtn").Click+=delegate {
             var panel=Get<Border>("HistoryPanel");
             panel.Visibility=panel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
@@ -28,13 +31,13 @@ partial class Program
         };
     }
 
-    void RecordHistory(string request,string title,string taskMode,string summary,int steps,long hwnd)
+    void RecordHistory(string request,string title,string taskMode,string summary,int steps,long hwnd,string approvedButton=null,string appPath=null)
     {
         if(String.IsNullOrWhiteSpace(request)) return;
         taskHistory.Insert(0,new TaskRecord {
             Time=DateTime.Now, Request=request.Trim(), Title=title ?? "",
             Mode=taskMode ?? "Preview", Summary=(summary ?? "").Trim(),
-            Steps=steps, Hwnd=hwnd
+            Steps=steps, Hwnd=hwnd, App=appPath, Button=approvedButton
         });
         if(taskHistory.Count>20) taskHistory.RemoveRange(20,taskHistory.Count-20);
         if(Get<Border>("HistoryPanel").Visibility==Visibility.Visible) RenderHistory();
@@ -44,6 +47,7 @@ partial class Program
     {
         var list=Get<StackPanel>("HistoryList");
         list.Children.Clear();
+        if(!review) RenderLibrary(list);
         Get<TextBlock>("HistoryEmpty").Visibility=taskHistory.Count==0?Visibility.Visible:Visibility.Collapsed;
         foreach(var rec in taskHistory) {
             var item=rec;
@@ -58,14 +62,26 @@ partial class Program
             rerun.SetResourceReference(Button.BackgroundProperty,"Tile");
             DockPanel.SetDock(rerun,Dock.Right);
             rerun.Click+=delegate {
+                if(!HistoryReady()) return;
                 Request.Text=item.Request;
                 if(!review) Mode(item.Mode);
                 Refresh();
-                if(Target.ItemsSource!=null) Target.SelectedValue=item.Hwnd;
+                Target.SelectedIndex=-1;
+                try {
+                    if(!String.IsNullOrEmpty(item.App) && SameApp(item.App,Desktop.AppPath(item.Hwnd)))
+                        Target.SelectedValue=item.Hwnd;
+                } catch(Exception) { Status("Choose the window again before running this request."); }
                 Get<Border>("HistoryPanel").Visibility=Visibility.Collapsed;
                 Request.Focus();
             };
             top.Children.Add(rerun);
+            if(!review && SafeReviewText(item.Button) && !String.IsNullOrEmpty(item.App)) {
+                var save=LibraryButton("Save routine",delegate {
+                    if(HistoryReady()) SaveRoutine(item.App,item.Button);
+                });
+                DockPanel.SetDock(save,Dock.Right);
+                top.Children.Add(save);
+            }
             var meta=new TextBlock {
                 Text=item.Time.ToString("HH:mm")+" · "+item.Mode+" · "+item.Title,
                 FontSize=11, TextTrimming=TextTrimming.CharacterEllipsis, VerticalAlignment=VerticalAlignment.Center
