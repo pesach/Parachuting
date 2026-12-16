@@ -140,7 +140,9 @@ partial class Program
     }
     string Server()
     {
-        if(Get<CheckBox>("Remote").IsChecked!=true) return "";
+        // Resolve the same endpoint for discovery and inference. CLI defaults may differ.
+        if(Get<CheckBox>("Remote").IsChecked!=true)
+            return DefaultLocalBaseUrl((string)Get<ComboBox>("Provider").SelectedItem);
         Uri uri;
         string value=Get<TextBox>("Endpoint").Text.Trim().TrimEnd('/');
         bool loopback=Regex.IsMatch(value,@"\Ahttp://(localhost|127\.0\.0\.1)(:[0-9]+)?/v1\z",RegexOptions.IgnoreCase);
@@ -191,9 +193,9 @@ partial class Program
             using(var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false})) {
                 client.Timeout=TimeSpan.FromSeconds(6);
                 client.MaxResponseContentBufferSize=524288;
-                bool ollamaLocal=isOllama && server=="";
-                string baseUrl=server==""?DefaultLocalBaseUrl(providerName):server;
-                string url=ollamaLocal?"http://localhost:11434/api/tags":baseUrl+"/models";
+                bool ollamaLocal=isOllama && Get<CheckBox>("Remote").IsChecked!=true;
+
+                string url=ollamaLocal?"http://localhost:11434/api/tags":server+"/models";
                 string raw=await client.GetStringAsync(url);
                 if(closing || active!=null || (string)Get<ComboBox>("Provider").SelectedItem!=providerName || server!=Server()) return;
                 var names=ParseDiscoveredModels(raw,ollamaLocal);
