@@ -1,6 +1,7 @@
 """Small shared HTTP helpers for adapters (httpx only, no vendor SDKs)."""
 from __future__ import annotations
 
+import ipaddress
 import json
 from typing import Any, AsyncIterator
 
@@ -14,11 +15,24 @@ USER_AGENT = "freefall/0.1"
 _clients: dict[str, httpx.AsyncClient] = {}
 
 
+def _loopback(base_url: str) -> bool:
+    host = httpx.URL(base_url).host
+    if host.rstrip(".").lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def client(base_url: str = "") -> httpx.AsyncClient:
     """One pooled client per base URL so TLS sessions are reused across turns."""
     c = _clients.get(base_url)
     if c is None or c.is_closed:
-        c = httpx.AsyncClient(timeout=DEFAULT_TIMEOUT, headers={"user-agent": USER_AGENT})
+        # A local vision request may include a screenshot without a cloud prompt.
+        c = httpx.AsyncClient(
+            timeout=DEFAULT_TIMEOUT, headers={"user-agent": USER_AGENT}, trust_env=not _loopback(base_url)
+        )
         _clients[base_url] = c
     return c
 

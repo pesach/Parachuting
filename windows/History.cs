@@ -60,9 +60,17 @@ partial class Program
             var top=new DockPanel();
             var rerun=new Button {Content="Reuse",FontSize=11,Padding=new Thickness(6,2,6,2),ToolTip="Load this request into the input box"};
             rerun.SetResourceReference(Button.BackgroundProperty,"Tile");
+            if(!review && !String.IsNullOrEmpty(item.Button) && !String.IsNullOrEmpty(item.App)) {
+                rerun.Content="Review";
+                rerun.ToolTip="Find this button again in the selected app and review it in the current mode.";
+            }
             DockPanel.SetDock(rerun,Dock.Right);
             rerun.Click+=delegate {
                 if(!HistoryReady()) return;
+                if(!review && !String.IsNullOrEmpty(item.Button) && !String.IsNullOrEmpty(item.App)) {
+                    ReviewRoutine(new LibraryEntry {App=item.App,Button=item.Button});
+                    return;
+                }
                 Request.Text=item.Request;
                 if(!review) Mode(item.Mode);
                 Refresh();

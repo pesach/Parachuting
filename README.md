@@ -11,6 +11,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#connect-a-model">Connect a model</a> ·
   <a href="#choose-your-voice-engine">Voice options</a> ·
+  <a href="#guided-preview-and-privacy">Guided Preview</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
@@ -54,7 +55,7 @@ Pick any one provider below (API usage may incur charges from your provider):
 
 - **[Codex CLI](https://developers.openai.com/codex/cli/)** *(default)* — Already signed in with `codex login`? Skip the API key and keep **Codex CLI · default** selected.
 - **OpenRouter** — Choose **OpenRouter** in Settings, save your key, and enter any vision model ID.
-- **Local open-source models** — Choose **LMStudio** (`:1234`), **vLLM** (`:8000`), or **Local server** (`:8080`, for `llama.cpp` / Unsloth / any OpenAI-compatible server), or **Ollama** (`:11434`). Click **Find loaded models**, or enter any custom `http://localhost:<port>/v1` or trusted `https://.../v1` endpoint.
+- **Local open-source models** — Choose **LMStudio** (`:1234`), **vLLM** (`:8000`), **Local server** (`:8080`, for `llama.cpp` / Unsloth / any OpenAI-compatible server), or **Ollama** (`:11434`). Click **Find loaded models**, or enter any custom `http://localhost:<port>/v1` or trusted `https://.../v1` endpoint.
 
 ### Test your connection
 
@@ -103,6 +104,27 @@ For developers, the separate session server accepts these model IDs with `serve 
 - **Keyboard shortcuts** — **Enter** or **Ctrl+Enter** to run (**Shift+Enter** for a new line), **Enter** / **Y** when **Approve once** is focused, **Ctrl+Space** for push-to-talk (toggle in Settings), and **Ctrl+Alt+F9** (or **Esc** twice) to stop immediately.
 - **System tray, queue & notifications** — Minimize **Preview** or **Background** tasks to keep working in the tray with notifications when approval or input is needed (**Drive** stops on minimize for safety). Queue follow-up tasks while busy, view **History** to reuse past requests, set recurring **Preview-only** scheduled checks, and use **⚙ → Check for updates** for SHA-256-verified upgrades.
 
+## Guided Preview and privacy
+
+These features are in the **Preview 12 source build**. The public download above is Preview 11.
+
+### Learn a task without handing over the mouse
+
+Select a window, choose **Preview → Show me how**, enter your goal and press **Run**. Follow the highlighted instruction in the app yourself. Choose **Repeat** to see it again or **Next** to check a fresh view. **Stop** ends the walkthrough. Turn on **Settings → Speak replies on this PC** for optional Windows narration. Hands-free listening pauses during playback.
+
+### Ask about one detail
+
+Select **Preview → Ask about this area** and type a question. Drag over part of the selected window. Check the cropped image and destination, then choose **Send crop** or cancel. Only the crop and your question go to the model as task content. This mode skips accessibility labels, app notes and previous turns, and cannot dispatch input. Area questions and guided steps require you to be present.
+
+To exclude an app altogether, select its window and open **Settings → Never share**. Blocking an executable name applies across its windows and copies, including scheduled checks and externally requested tasks. This blocks access to that app directly. It cannot hide sensitive information displayed inside a different app.
+
+### Reuse reviewed work
+
+- **History → Note for selected app** saves a preference for the executable path, shared by its windows and browser tabs. You can include, skip or cancel before sharing it with a model.
+- **History → Save routine** appears for an exact named button you reviewed. Choose the matching app window and **Review** to locate that button again. A missing or ambiguous match stops the routine. Live input still requires your approval. Routines store the app path and button name. App notes and routines use Windows per-user encryption.
+- **Settings → Watch progress** looks for accessible progress bars in the selected window. Pick one and choose **Watch** for up to 30 minutes. A local notification means the bar reached 100%. A disappearing bar ends the watch without assuming success. No screenshots or clicks are involved.
+- **Settings → Review diagnostics** shows the last task's stage, outcome, turns, answers and sent actions. Review the summary before copying it. It omits titles, prompts, typed text, screenshots, file paths and keys. Nothing is sent automatically.
+
 ## How it works
 
 ```mermaid
@@ -120,7 +142,7 @@ flowchart LR
   I --> B
 ```
 
-Simple requests like *"Click the Seven button"* can match locally via Windows accessibility. Everything else sends only the selected window to your chosen model, waits for your approval, rechecks that the window hasn't shifted, and runs one step at a time (up to 8 steps by default, configurable in Settings).
+Simple requests like *"Click the Seven button"* can match locally via Windows accessibility. Everything else sends only the selected window to your chosen model, waits for your approval, rechecks that the window hasn't shifted, and runs one step at a time. The default limit is 8 turns, adjustable in Settings. Questions count as turns and are tracked separately from actions.
 
 ## Safety & boundaries
 

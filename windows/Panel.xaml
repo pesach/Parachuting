@@ -251,8 +251,8 @@
         </DockPanel>
        </StackPanel>
        <DockPanel Margin="0,8,0,0">
-        <TextBlock Text="Maximum approved steps" VerticalAlignment="Center"/>
-        <ComboBox Name="Limit" Width="70" HorizontalAlignment="Right" AutomationProperties.Name="Maximum approved steps"/>
+        <TextBlock Text="Maximum turns per task" ToolTip="A turn can be a question, a preview, or an action." VerticalAlignment="Center"/>
+        <ComboBox Name="Limit" Width="70" HorizontalAlignment="Right" AutomationProperties.Name="Maximum turns per task"/>
        </DockPanel>
        <WrapPanel Margin="0,10,0,2">
         <CheckBox Name="Dark" Content="Dark mode" Foreground="{DynamicResource Ink}" Margin="0,0,18,0"/>
@@ -289,6 +289,20 @@
        </DockPanel>
        <StackPanel Name="ScheduleList" Margin="0,6,0,0"/>
        <Border Background="{DynamicResource Rule}" Height="1" Margin="0,8"/>
+       <TextBlock Text="Watch progress" FontWeight="SemiBold" Margin="0,2,0,4"/>
+       <TextBlock Text="Get a local notification when a progress bar reaches 100%. No screenshots or clicks." Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+       <Button Name="FindProgress" Content="Find progress bars in selected window" Background="{DynamicResource Tile}" Margin="0,5"/>
+       <DockPanel Name="ProgressPicker" Visibility="Collapsed" Margin="0,2">
+        <Button Name="StartWatch" Content="Watch" DockPanel.Dock="Right" Margin="6,0,0,0" Background="{DynamicResource Tile}"/>
+        <ComboBox Name="ProgressChoices" AutomationProperties.Name="Progress bar to watch"/>
+       </DockPanel>
+       <TextBlock Name="WatchInfo" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3"/>
+       <Border Background="{DynamicResource Rule}" Height="1" Margin="0,8"/>
+       <Button Name="Support" Content="Review diagnostics" Background="{DynamicResource Tile}" Margin="0,2"/>
+       <StackPanel Name="SupportPanel" Visibility="Collapsed">
+        <TextBlock Name="SupportText" TextWrapping="Wrap" FontSize="12" Margin="0,5"/>
+        <Button Name="CopySupport" Content="Copy diagnostics" Background="{DynamicResource Tile}"/>
+       </StackPanel>
        <Button Name="CheckUpdates" Content="Check for updates" Background="{DynamicResource Tile}" Margin="0,2"/>
        <Border Name="UpdateBanner" Visibility="Collapsed" Background="{DynamicResource Tile}" CornerRadius="9" Padding="8,6" Margin="0,4,0,0">
         <StackPanel>

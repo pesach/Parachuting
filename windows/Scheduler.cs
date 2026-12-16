@@ -53,6 +53,9 @@ partial class Program
     void AddSchedule()
     {
         if(review) return;
+        if(mode=="Preview" && (AreaOnly || Walkthrough)) {
+            Status("Area questions and walkthroughs require a person. Turn them off to schedule a regular Preview.");return;
+        }
         string req=Request.Text.Trim();
         if(String.IsNullOrWhiteSpace(req) || Target.SelectedItem==null) {
             Status("Select a window and enter a request first, then click Add schedule.");
@@ -153,7 +156,7 @@ partial class Program
 
     void CheckSchedules()
     {
-        if(closing || review || Guiding || loadingReview) return;
+        if(closing || review || Guiding || loadingReview || recording!=null || voice.Transcribing || (mode=="Preview" && (AreaOnly || Walkthrough))) return;
         var now=DateTime.UtcNow;
         foreach(var item in new List<ScheduleItem>(schedules)) {
             DateTime due;

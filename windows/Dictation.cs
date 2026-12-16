@@ -73,6 +73,7 @@ partial class Program
     void StartSpeech()
     {
         if(recording!=null) return;
+        StopNarration();
         if(SpeechSpec=="windows") voice.Start(false);
         else Dictate("record",true);
     }

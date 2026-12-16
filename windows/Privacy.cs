@@ -154,6 +154,7 @@ partial class Program
             if(Target.SelectedValue==null) return;
             try {
                 Desktop.Exclude((long)Target.SelectedValue);
+                if(watched!=null && Desktop.IsExcluded(watched.Window)) StopWatch("Watch stopped. App blocked.");
                 Status("App blocked. Parachuting cannot capture or control it.");
                 render();
             } catch(Exception) {Status("Could not block this app. Refresh and check Windows permissions.");}

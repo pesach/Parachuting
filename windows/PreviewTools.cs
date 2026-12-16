@@ -44,7 +44,7 @@ partial class Program
     void UpdatePreviewTools()
     {
         if(previewTools==null) return;
-        previewTools.Visibility=mode=="Preview"?Visibility.Visible:Visibility.Collapsed;
+        previewTools.Visibility=!review && mode=="Preview"?Visibility.Visible:Visibility.Collapsed;
         if(mode=="Preview")
             Get<TextBlock>("Hint").Text=AreaOnly?"Run to select and review a crop before sharing.":
                 Walkthrough?"You do each step. Next checks the window again.":
@@ -91,9 +91,9 @@ partial class Program
     {
         switch(p.op) {
             case "click": return "Click inside the ring.";
-            case "double_click": case "doubleclick": return "Double-click inside the ring.";
-            case "right_click": case "rightclick": return "Right-click inside the ring.";
-            case "hover": return "Move your pointer inside the ring.";
+            case "double": return "Double-click inside the ring.";
+            case "right": return "Right-click inside the ring.";
+            case "move": return "Move your pointer inside the ring.";
             case "drag": return "Drag from the ring to the dot.";
             case "type": return "Type the text shown below.";
             case "key": return "Press "+p.text+".";

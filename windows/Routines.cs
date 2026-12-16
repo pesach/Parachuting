@@ -106,7 +106,7 @@ partial class Program
         try {
             if(Target.SelectedValue==null) {Status("Choose the matching app window first.");return;}
             long hwnd=(long)Target.SelectedValue;
-            Desktop.Validate(hwnd);
+            Desktop.Identity(hwnd);
             if(!SameApp(Desktop.AppPath(hwnd),item.App)) {
                 Status("Choose the original "+Path.GetFileName(item.App)+" window or save a new routine.");
                 return;
@@ -129,7 +129,7 @@ partial class Program
         Action<string,string> edit=(app,note)=>{
             if(!HistoryReady()) return;
             editor.Children.Clear();
-            editor.Children.Add(new TextBlock {Text="Note for "+Path.GetFileName(app)+" · Ask before sharing",
+            editor.Children.Add(new TextBlock {Text="Note for "+Path.GetFileName(app)+" · Applies to every window of this app, including browser tabs. You choose when to share it.",
                 ToolTip=app,FontSize=12,TextWrapping=TextWrapping.Wrap});
             var input=new TextBox {Text=note,MaxLength=400,TextWrapping=TextWrapping.Wrap,MaxHeight=100,
                 VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,4,0,2)};
@@ -151,7 +151,7 @@ partial class Program
             if(Target.SelectedValue==null) {Status("Select an app window first.");return;}
             try {
                 long hwnd=(long)Target.SelectedValue;
-                Desktop.Validate(hwnd);
+                Desktop.Identity(hwnd);
                 string path=Desktop.AppPath(hwnd);
                 using(var key=Registry.CurrentUser.OpenSubKey(LibraryKey)) {
                     var entry=key==null?null:ReadEntry(key,EntryId(new LibraryEntry {App=path}));
