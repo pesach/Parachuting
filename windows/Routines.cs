@@ -28,14 +28,42 @@ partial class Program
 
     static LibraryEntry ReadEntry(RegistryKey key,string id)
     {
-        var bytes=key.GetValue(id) as byte[];
-        if(bytes==null) return null;
-        var data=ProtectedData.Unprotect(bytes,Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser);
-        var entry=new JavaScriptSerializer().Deserialize<LibraryEntry>(Encoding.UTF8.GetString(data));
-        if(entry==null || !Path.IsPathRooted(entry.App) || EntryId(entry)!=id ||
-           (entry.Button!=null && entry.Note!=null) || !SafeReviewText(entry.Button ?? entry.Note))
-            throw new InvalidDataException();
-        return entry;
+        // Registry access failures must never be mistaken for damaged data.
+        object stored=key.GetValue(id,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if(stored==null) return null;
+        var bytes=stored as byte[];
+        if(bytes==null) throw new InvalidDataException();
+        try {
+            var data=ProtectedData.Unprotect(bytes,Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser);
+            var entry=new JavaScriptSerializer().Deserialize<LibraryEntry>(new UTF8Encoding(false,true).GetString(data));
+            if(entry==null || !Path.IsPathRooted(entry.App) || EntryId(entry)!=id ||
+               (entry.Button!=null && entry.Note!=null) || !SafeReviewText(entry.Button ?? entry.Note))
+                throw new InvalidDataException();
+            return entry;
+        } catch(CryptographicException) {throw new InvalidDataException();}
+          catch(ArgumentException) {throw new InvalidDataException();}
+          catch(InvalidOperationException) {throw new InvalidDataException();}
+    }
+
+    void RemoveUnreadable(string id)
+    {
+        if(!HistoryReady()) return;
+        if(MessageBox.Show(win,"Remove this unreadable note or routine from this PC? This cannot be undone.",
+            "Remove unreadable item",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes ||
+            !HistoryReady()) return;
+        try {
+            using(var key=Registry.CurrentUser.OpenSubKey(LibraryKey,true)) {
+                // A different session may have repaired this item while History was open.
+                if(key!=null) {
+                    try {ReadEntry(key,id);}
+                    catch(InvalidDataException) {
+                        key.DeleteValue(id,false);
+                        Status("Removed the unreadable item from this PC.");
+                    }
+                }
+            }
+            RenderHistory();
+        } catch(Exception) {Status("Could not update saved items. Check Windows account access.");}
     }
 
     bool HistoryReady()
@@ -72,24 +100,15 @@ partial class Program
             StoreEntry(new LibraryEntry {App=app,Button=button},false);
     }
 
-    // A task may omit its note or cancel. A note never alters the planner settings or action approval.
-    bool ReviewAppNote(string appPath,out string note)
+    // Return only the current app's note. The caller handles consent and unreadable entries.
+    string ReadAppNote(string appPath)
     {
-        note="";
-        if(review || String.IsNullOrEmpty(appPath)) return true;
-        try {
-            using(var key=Registry.CurrentUser.OpenSubKey(LibraryKey)) {
-                if(key==null) return true;
-                var item=ReadEntry(key,EntryId(new LibraryEntry {App=appPath}));
-                if(item==null || !SameApp(item.App,appPath)) return true;
-                var answer=MessageBox.Show(win,"Include this "+Path.GetFileName(appPath)+
-                    " note with the request to your selected model?\n\n"+item.Note+
-                    "\n\nChoose No to continue without the note.", "Review app note",
-                    MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
-                if(answer==MessageBoxResult.Yes) note=item.Note;
-                return answer==MessageBoxResult.Yes || answer==MessageBoxResult.No;
-            }
-        } catch(Exception) {Status("Could not read the saved note. Request cancelled.");return false;}
+        if(review || String.IsNullOrEmpty(appPath)) return "";
+        using(var key=Registry.CurrentUser.OpenSubKey(LibraryKey)) {
+            if(key==null) return "";
+            var item=ReadEntry(key,EntryId(new LibraryEntry {App=appPath}));
+            return item!=null && SameApp(item.App,appPath) ? item.Note ?? "" : "";
+        }
     }
 
     static Button LibraryButton(string text,Action action)
@@ -153,10 +172,9 @@ partial class Program
                 long hwnd=(long)Target.SelectedValue;
                 Desktop.Identity(hwnd);
                 string path=Desktop.AppPath(hwnd);
-                using(var key=Registry.CurrentUser.OpenSubKey(LibraryKey)) {
-                    var entry=key==null?null:ReadEntry(key,EntryId(new LibraryEntry {App=path}));
-                    edit(path,entry==null?"":entry.Note);
-                }
+                edit(path,ReadAppNote(path));
+            } catch(InvalidDataException) {
+                Status("This note cannot be read. Remove the unreadable item in History before saving a new note.");
             } catch(Exception) {Status("Choose an available app window and try again.");}
         }));
         try {
@@ -166,7 +184,19 @@ partial class Program
                     return;
                 }
                 foreach(var id in key.GetValueNames()) {
-                    var item=ReadEntry(key,id);
+                    LibraryEntry item;
+                    try {item=ReadEntry(key,id);}
+                    catch(InvalidDataException) {
+                        box.Children.Add(new TextBlock {Text="Saved item unavailable for this Windows account.",
+                            FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,1)});
+                        box.Children.Add(LibraryButton("Remove unreadable item",()=>RemoveUnreadable(id)));
+                        continue;
+                    }
+                    catch(Exception) {
+                        box.Children.Add(new TextBlock {Text="Cannot access this item. Reopen History to retry.",
+                            FontSize=12,TextWrapping=TextWrapping.Wrap});
+                        continue;
+                    }
                     if(item==null) continue;
                     string label=Path.GetFileName(item.App)+" · "+(item.Button==null?"App note":item.Button);
                     box.Children.Add(new TextBlock {Text=label,ToolTip=item.App,FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,1)});
