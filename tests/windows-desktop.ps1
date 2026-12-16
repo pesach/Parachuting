@@ -7,7 +7,7 @@ $exe = (Resolve-Path -LiteralPath (Join-Path $App 'Parachuting.exe')).Path
 $asm = [Reflection.Assembly]::LoadFile($exe)
 $panel = [Windows.Markup.XamlReader]::Load($asm.GetManifestResourceStream('Panel.xaml'))
 try {
-    foreach ($name in 'Target','Provider','Limit','Device','Models','TourWindow','ScheduleInterval') {
+    foreach ($name in 'Target','Provider','Limit','Device','SpeechEngine','Models','TourWindow','ScheduleInterval') {
         $box = $panel.FindName($name)
         if (!$box -or !$box.ApplyTemplate()) { throw ('Missing dropdown template for ' + $name) }
         $popup = $box.Template.FindName('PART_Popup',$box)

@@ -123,14 +123,15 @@ def test_windows_audio_cap_keeps_audio_and_waits_for_consent(monkeypatch, capsys
         if call_num["n"] == 1:
             return json.dumps(device) + "\n"
         cap_hit.wait(timeout=5)
-        return "transcribe\n"
+        return "finish\n" if call_num["n"] == 2 else "transcribe\n"
 
     monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(readline=fake_readline))
 
-    reply = asyncio.run(windows_audio.record())
+    reply = asyncio.run(windows_audio.record("openai:gpt-4o-mini-transcribe"))
     out = capsys.readouterr().out.splitlines()
     assert '{"ready":true}' in out
     assert '{"full":true}' in out
+    assert '{"confirm":true}' in out
     assert reply == {"text": "hello from cap"}
     assert captured["rate"] == 16000
     assert captured["len"] >= 16000 * 2 * 60

@@ -64,7 +64,7 @@ partial class Program
     {
         if(elapsed.IsRunning) Get<TextBlock>("Elapsed").Text=elapsed.Elapsed.ToString(@"m\:ss");
         if(shortcutHeld && (GetAsyncKeyState(32)>=0 || GetAsyncKeyState(17)>=0)) {
-            shortcutHeld=false; voice.Release();
+            shortcutHeld=false; ReleaseSpeech();
         }
         // Poll only Escape during a task. Never collect a keyboard history.
         if(recording==null && active==null && !voice.Listening && !voice.Transcribing) { escapeDown=false;lastEscape=TimeSpan.Zero;return; }

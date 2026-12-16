@@ -4,12 +4,13 @@
 <p align="center">
   <strong>Talk, it clicks.</strong><br>
   A free, open-source Windows alternative to OpenAI Skydive.<br>
-  Use OpenAI, Claude, Gemini, OpenRouter, Codex CLI, or local open-source servers (Ollama, LM Studio, vLLM, llama.cpp) with any window you choose.
+  Use OpenAI, Claude, Gemini, OpenRouter, Codex CLI, or local open-source servers (LM Studio, vLLM, llama.cpp, Ollama) with any window you choose.
 </p>
 <p align="center">
-  <a href="https://github.com/pesach/parachuting/releases/tag/v0.1.0-preview.10">Download</a> ·
+  <a href="https://github.com/pesach/Parachuting/releases/tag/v0.1.0-preview.10">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#connect-a-model">Connect a model</a> ·
+  <a href="#choose-your-voice-engine">Voice options</a> ·
   <a href="#connect-an-mcp-client">MCP</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
@@ -30,7 +31,7 @@ Start by asking **“Where do I change the font?”** or **“Which option is se
 
 ## Quick start
 
-1. **Install** — Download the [per-user installer](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.10/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/parachuting/releases/download/v0.1.0-preview.10/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
+1. **Install** — Download the [per-user installer](https://github.com/pesach/Parachuting/releases/download/v0.1.0-preview.10/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/Parachuting/releases/download/v0.1.0-preview.10/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
 2. **Try it right away** — On first launch, the built-in tour lets you inspect buttons in any open window (like Calculator) with no account or API key required.
 3. **Connect a model** — Pick one provider below, paste your API key in Parachuting, and try a request in **Preview**.
 4. **Go live when ready** — Switch to **Background** or **Drive**, review each step with **Approve once**, and stop anytime with **Stop**, **Esc twice**, or **Ctrl+Alt+F9**.
@@ -53,7 +54,7 @@ Pick any one provider below (API usage may incur charges from your provider):
 
 - **[Codex CLI](https://developers.openai.com/codex/cli/)** *(default)* — Already signed in with `codex login`? Skip the API key and keep **Codex CLI · default** selected.
 - **OpenRouter** — Choose **OpenRouter** in Settings, save your key, and enter any vision model ID.
-- **Local open-source models** — Choose **Ollama** (`:11434`), **LMStudio** (`:1234`), **vLLM** (`:8000`), or **Local server** (`:8080`, for `llama.cpp` / Unsloth / any OpenAI-compatible server), click **Find loaded models**, or enter any custom `http://localhost:<port>/v1` or trusted `https://.../v1` endpoint.
+- **Local open-source models** — Choose **LMStudio** (`:1234`), **vLLM** (`:8000`), or **Local server** (`:8080`, for `llama.cpp` / Unsloth / any OpenAI-compatible server), or **Ollama** (`:11434`). Click **Find loaded models**, or enter any custom `http://localhost:<port>/v1` or trusted `https://.../v1` endpoint.
 
 ### Test your connection
 
@@ -65,8 +66,40 @@ Pick any one provider below (API usage may incur charges from your provider):
 
 <p align="center"><img width="340" src="assets/desktop-dark.png" alt="Parachuting in dark mode"></p>
 
-- **Built-in voice** — Hold the microphone button to speak, or turn on **Hands-free** and say *"stop"* to cancel. Uses Windows' built-in speech recognizer.
-- **Optional OpenAI dictation** — Open **⚙ → OpenAI dictation** to record up to 60 seconds with your chosen microphone and transcribe via OpenAI before running.
+### Choose your voice engine
+
+**Just want to talk?** Hold the microphone, speak, then release. Windows speech uses your default microphone and needs no API key or extra model download. Turn on **Hands-free** for continuous Windows recognition and say *“stop”* to cancel.
+
+**Preview 11 source builds** offer seven more choices under **⚙ → Push-to-talk speech**. The linked Preview 10 installer still has Windows speech and separate OpenAI dictation.
+
+Choose speech and screen models independently. Dictate offline with Parakeet while using Codex CLI, Claude, Gemini or OpenAI for the screen.
+
+| On this PC | One-time download | When to pick it |
+| --- | ---: | --- |
+| **Windows** · default | None | Start here. Also handles hands-free listening and WAV files. |
+| **[Parakeet v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)** · `parakeet:v3` | 670 MB | Try this first for offline dictation in 25 European languages. |
+| **[Canary Flash](https://huggingface.co/nvidia/canary-180m-flash)** · `canary:180m-flash` | 582 MB | English, German, French or Spanish. Uses your Windows language when supported, otherwise English. |
+| **[Whisper Small](https://huggingface.co/onnx-community/whisper-small)** · `whisper:small` | 250 MB | The smallest multilingual download. |
+| **[Whisper Turbo](https://huggingface.co/onnx-community/whisper-large-v3-turbo)** · `whisper:turbo` | 1.09 GB | A larger multilingual option if you have the disk space. |
+
+1. Choose an offline engine and click **Download or verify**. Parachuting checks the file sizes and SHA-256 hashes. Models run on the CPU and stay in `%LOCALAPPDATA%\Parachuting\models`.
+2. Hold the mic and wait for **Recording** before speaking. Release after up to 60 seconds. For another input, select **Choose a different microphone**.
+3. Review or edit the transcript, then press **Run**. Offline speech keeps audio on your PC. Running the request can still share text and the chosen window with your screen model.
+
+#### Prefer cloud transcription?
+
+| Service | Speech model | Key |
+| --- | --- | --- |
+| [OpenAI](https://platform.openai.com/docs/guides/speech-to-text) | `openai:gpt-4o-mini-transcribe` | `OPENAI_API_KEY` |
+| [Gemini](https://ai.google.dev/gemini-api/docs/audio) | `gemini:gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
+| [DeepSeek](https://api-docs.deepseek.com/guides/asr/) | `deepseek:asr` | `DEEPSEEK_API_KEY` |
+
+Select the service and use **Save speech key** if needed. OpenAI and Gemini share keys with their matching screen providers. Removing a shared key affects both. The desktop app asks before uploading each recording. Decline to discard it. Cloud fees may apply. Changing your screen model never switches the speech service.
+
+For developers, the separate session server accepts these model IDs with `serve --stt`. Install local models in Settings first and configure cloud keys in the server environment. The desktop confirmation dialog applies only to desktop recordings.
+
+### Shortcuts and background tasks
+
 - **Keyboard shortcuts** — **Enter** or **Ctrl+Enter** to run (**Shift+Enter** for a new line), **Enter** / **Y** when **Approve once** is focused, **Ctrl+Space** for push-to-talk (toggle in Settings), and **Ctrl+Alt+F9** (or **Esc** twice) to stop immediately.
 - **System tray, queue & notifications** — Minimize **Preview** or **Background** tasks to keep working in the tray with notifications when approval or input is needed (**Drive** stops on minimize for safety). Queue follow-up tasks while busy, view **History** to reuse past requests, set recurring **Preview-only** scheduled checks, and use **⚙ → Check for updates** for SHA-256-verified upgrades.
 
@@ -139,4 +172,4 @@ powershell -STA -File .\tests\windows-desktop.ps1 -App .\dist\<timestamp>\Parach
 
 ## Credits
 
-Built on [Freefall](https://github.com/walidboulanouar/freefall) ([dc2e9f4](https://github.com/walidboulanouar/freefall/commit/dc2e9f454c8125ddbcc7c9828c68d53159d7dcc0), including [PR 41](https://github.com/walidboulanouar/freefall/pull/41)) under the [MIT License](LICENSE). Parachuting adds the native Windows shell, Credential Manager key storage, local speech, selected-window planner, and installer.
+Built on [Freefall](https://github.com/walidboulanouar/freefall) ([dc2e9f4](https://github.com/walidboulanouar/freefall/commit/dc2e9f454c8125ddbcc7c9828c68d53159d7dcc0), including [PR 41](https://github.com/walidboulanouar/freefall/pull/41)) under the [MIT License](LICENSE). The offline catalog and ONNX loader adapt the [Freefall local speech module](https://github.com/walidboulanouar/freefall/blob/e369e3e/src/freefall/audio/local_speech.py) for Windows. Parachuting adds the native Windows shell, Credential Manager key storage, local speech, selected-window planner, and installer.

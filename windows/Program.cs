@@ -152,8 +152,8 @@ partial class Program
         BindScheduler();
         Btn("ClearQueue").Click+=delegate { taskQueue.Clear(); RenderQueue(); Status("Queue cleared."); };
         Btn("SetupHelp").Visibility=review?Visibility.Collapsed:Visibility.Visible;
-        Btn("Devices").Click+=delegate {Dictate(true);};
-        Btn("Record").Click+=delegate {Dictate(false);};
+        BindSpeech();
+        Btn("Record").Click+=delegate {if(recording==null) Dictate("record",false); else FinishSpeech();};
         Btn("Refresh").Click+=delegate { Refresh(); };
         Btn("Clear").Click+=delegate { Request.Clear(); Request.Focus(); };
         Btn("Fold").Click+=delegate { Expand(folded); };
@@ -161,12 +161,12 @@ partial class Program
         Btn("Stop").Click+=delegate { Cancel(); };
         Btn("Allow").Click+=delegate { if(approval!=null) approval.TrySetResult(true); };
         var talk=Btn("Talk");
-        talk.PreviewMouseLeftButtonDown+=(s,e)=>{e.Handled=true; if(talk.CaptureMouse()) voice.Start(false);};
+        talk.PreviewMouseLeftButtonDown+=(s,e)=>{e.Handled=true; if(talk.CaptureMouse()) StartSpeech();};
         talk.PreviewMouseLeftButtonUp+=(s,e)=>{e.Handled=true; talk.ReleaseMouseCapture();};
-        talk.LostMouseCapture+=delegate { voice.Release(); };
-        talk.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Space&&!e.IsRepeat) voice.Start(false);};
-        talk.PreviewKeyUp+=(s,e)=>{if(e.Key==Key.Space) voice.Release();};
-        talk.LostKeyboardFocus+=delegate {voice.Release();};
+        talk.LostMouseCapture+=delegate { ReleaseSpeech(); };
+        talk.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Space&&!e.IsRepeat) StartSpeech();};
+        talk.PreviewKeyUp+=(s,e)=>{if(e.Key==Key.Space) ReleaseSpeech();};
+        talk.LostKeyboardFocus+=delegate {ReleaseSpeech();};
         Hands.Checked+=delegate { voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
         win.PreviewKeyDown+=(s,e)=>{
@@ -183,7 +183,7 @@ partial class Program
             // An idle dropdown handles Escape itself, restoring the previous selection.
             if(active==null && recording==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
                (providers.IsDropDownOpen || Target.IsDropDownOpen || Get<ComboBox>("Limit").IsDropDownOpen ||
-                Get<ComboBox>("Models").IsDropDownOpen || Get<ComboBox>("Device").IsDropDownOpen)) return;
+                Get<ComboBox>("Models").IsDropDownOpen || Get<ComboBox>("SpeechEngine").IsDropDownOpen || Get<ComboBox>("Device").IsDropDownOpen)) return;
             Cancel();
         };
         loadingReview=review;
@@ -256,7 +256,7 @@ partial class Program
             handled=true;
             if(!Guiding && recording==null && !closing && !loadingReview && active==null && !voice.Listening && !voice.Transcribing) {
                 if(Target.SelectedIndex<0) {Show();Status("Choose a window before using push to talk.");}
-                else { shortcutHeld=true;voice.Start(false); }
+                else { shortcutHeld=true;StartSpeech(); }
             }
         }
         return IntPtr.Zero;

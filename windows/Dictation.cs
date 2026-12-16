@@ -19,90 +19,182 @@ partial class Program
         public Microphone[] devices {get;set;}
         public bool ready {get;set;}
         public bool full {get;set;}
+        public bool confirm {get;set;}
+        public bool installed {get;set;}
+        public int? progress {get;set;}
         public string text {get;set;}
         public string error {get;set;}
     }
+    static readonly string[] SpeechSpecs={
+        "windows","parakeet:v3","canary:180m-flash","whisper:small","whisper:turbo",
+        "openai:gpt-4o-mini-transcribe","gemini:gemini-3.5-flash-lite","deepseek:asr"
+    };
+    string SpeechSpec {get {return SpeechSpecs[Math.Max(0,Get<ComboBox>("SpeechEngine").SelectedIndex)];}}
+    string SpeechVendor {get {return SpeechSpec.Split(':')[0];}}
     Process recording;
+    bool heldSpeech, finishingSpeech, downloadingSpeech;
+
+    void BindSpeech()
+    {
+        var picker=Get<ComboBox>("SpeechEngine");
+        picker.ItemsSource=new[]{"Windows · built in","Parakeet v3 · offline","Canary Flash · offline",
+            "Whisper Small · offline","Whisper Turbo · offline","OpenAI · cloud","Gemini · cloud","DeepSeek · cloud"};
+        var box=Get<PasswordBox>("SpeechSecret");
+        var feedback=Get<TextBlock>("SpeechKeyStatus");
+        picker.SelectionChanged+=delegate {
+            box.Clear();
+            bool native=SpeechSpec=="windows";
+            string env=Credentials.EnvName(SpeechVendor);
+            bool cloud=env!=null;
+            string title=(string)picker.SelectedItem;
+            Btn("Talk").ToolTip="Hold to talk · "+title;
+            Btn("Devices").Visibility=native?Visibility.Collapsed:Visibility.Visible;
+            if(native) Get<StackPanel>("Dictation").Visibility=Visibility.Collapsed;
+            Get<StackPanel>("SpeechKey").Visibility=cloud?Visibility.Visible:Visibility.Collapsed;
+            var download=Btn("DownloadSpeech");
+            download.Visibility=native || cloud?Visibility.Collapsed:Visibility.Visible;
+            if(!native && !cloud)
+                download.Content="Download or verify · "+new[]{"","670 MB","582 MB","250 MB","1.09 GB"}[picker.SelectedIndex];
+            if(cloud) {
+                feedback.Text=KeyStatusText(SpeechVendor);
+                Btn("RemoveSpeechKey").IsEnabled=Credentials.Source(env)=="credential";
+            }
+            Get<TextBlock>("SpeechHint").Text=native?"Uses the Windows default microphone. No key or download.":
+                (cloud?"Confirm each upload to "+title.Split(' ')[0]+". Charges may apply. ":
+                  "Download once. Audio stays on this PC. "+(SpeechVendor=="canary"?"Uses Windows language or English. ":""))+
+                "Hold the mic, then review the text before Run. Hands-free and WAV files use Windows speech.";
+        };
+        picker.SelectedIndex=0;
+        Btn("DownloadSpeech").Click+=delegate {Dictate("install",false);};
+        Btn("Devices").Click+=delegate {Dictate("devices",false);};
+        Btn("SaveSpeechKey").Click+=delegate {SaveProviderKey(SpeechVendor,box,feedback);};
+        Btn("RemoveSpeechKey").Click+=delegate {RemoveProviderKey(SpeechVendor,box,feedback);};
+    }
+    void StartSpeech()
+    {
+        if(recording!=null) return;
+        if(SpeechSpec=="windows") voice.Start(false);
+        else Dictate("record",true);
+    }
+    void ReleaseSpeech()
+    {
+        if(heldSpeech) FinishSpeech();
+        else voice.Release();
+    }
+    void FinishSpeech()
+    {
+        if(recording==null || finishingSpeech) return;
+        finishingSpeech=true;
+        Btn("Record").IsEnabled=false;
+        Status(Credentials.EnvName(SpeechVendor)==null?"Transcribing on this PC…":"Finishing recording…");
+        try {recording.StandardInput.WriteLine("finish");}
+        catch(IOException) {StopRecording();Status("Recording ended. Try again.");}
+    }
     void StopRecording()
     {
         var current=recording;
         recording=null;
+        heldSpeech=false;
         if(current==null) return;
-        try {if(!current.HasExited) current.Kill();}
+        // Closing the pipe lets the installer discard its partial file on the next chunk.
+        try {
+            if(downloadingSpeech) current.StandardInput.Close();
+            else if(!current.HasExited) current.Kill();
+        }
+        catch(IOException) {}
         catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {}
     }
-    async void Dictate(bool list)
+    void SpeechBusy(bool busy)
     {
+        foreach(string name in new[]{"Devices","Record","DownloadSpeech","Wave","Run","Fold","Settings","ModelLink"})
+            Btn(name).IsEnabled=!busy;
+        Get<ComboBox>("Device").IsEnabled=Get<ComboBox>("SpeechEngine").IsEnabled=Hands.IsEnabled=!busy;
+        Get<StackPanel>("SpeechKey").IsEnabled=!busy;
+        // Disabling the held button would release mouse capture before the first sample.
+        Btn("Talk").IsEnabled=!busy || heldSpeech;
+    }
+    async void Dictate(string command,bool hold)
+    {
+        if(recording!=null || active!=null || voice.Listening || voice.Transcribing || loadingReview || closing) return;
+        bool list=command=="devices", install=command=="install";
         var device=Get<ComboBox>("Device");
         var record=Btn("Record");
-        if(recording!=null) {
-            if(!list && record.IsEnabled) {
-                record.IsEnabled=false;
-                Status("Transcribing with OpenAI…");
-                try {recording.StandardInput.WriteLine("transcribe");}
-                catch(IOException) {StopRecording();Status("Recording ended. Try again.");}
-            }
-            return;
-        }
-        if(active!=null || voice.Listening || voice.Transcribing || loadingReview || closing) return;
-        if(!list && device.SelectedItem==null) {Status("Choose a microphone first.");return;}
         if(list) {
             device.ItemsSource=null;
             Get<StackPanel>("Dictation").Visibility=Visibility.Collapsed;
         }
+        string spec=SpeechSpec, vendor=SpeechVendor;
         var json=new JavaScriptSerializer();
         using(var proc=new Process()) {
             try {
                 var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"runtime\python.exe");
-                proc.StartInfo=new ProcessStartInfo(path,"-I -B -X utf8 -m freefall.windows_audio "+(list?"devices":"record")) {
+                proc.StartInfo=new ProcessStartInfo(path,"-I -B -X utf8 -m freefall.windows_audio "+(install?"install-ui":command)+(list?"":" "+spec)) {
                     CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
                     RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
                 };
-                if(!list) {
-                    string saved=Credentials.Read("OPENAI_API_KEY");
-                    if(!String.IsNullOrEmpty(saved)) proc.StartInfo.EnvironmentVariables["OPENAI_API_KEY"]=saved;
+                string env=Credentials.EnvName(vendor);
+                if(!list && !install && env!=null) {
+                    string saved=Credentials.Read(env);
+                    if(!String.IsNullOrEmpty(saved)) proc.StartInfo.EnvironmentVariables[env]=saved;
                 }
                 proc.Start();
                 recording=proc;
+                downloadingSpeech=install;
+                finishingSpeech=false;
+                heldSpeech=hold;
                 proc.BeginErrorReadLine();
-                Btn("Devices").IsEnabled=device.IsEnabled=record.IsEnabled=false;
-                Btn("Talk").IsEnabled=Hands.IsEnabled=Btn("Wave").IsEnabled=Btn("Run").IsEnabled=false;
-                Btn("Fold").IsEnabled=Btn("Settings").IsEnabled=Btn("ModelLink").IsEnabled=false;
-                Status(list?"Looking for microphones…":"Opening the microphone…");
-                if(!list) {
-                    byte[] data=Encoding.UTF8.GetBytes(json.Serialize(device.SelectedItem)+"\n");
+                SpeechBusy(true);
+                Status(list?"Looking for microphones…":install?"Checking speech files…":"Opening the microphone…");
+                if(!list && !install) {
+                    var selected=device.SelectedItem as Microphone;
+                    byte[] data=Encoding.UTF8.GetBytes(json.Serialize(selected!=null && !selected.isDefault?selected:null)+"\n");
                     proc.StandardInput.BaseStream.Write(data,0,data.Length);
                     proc.StandardInput.BaseStream.Flush();
                 }
                 while(true) {
                     var read=proc.StandardOutput.ReadLineAsync();
-                    if(await Task.WhenAny(read,Task.Delay(100000))!=read) {
-                        if(recording==proc) {StopRecording();Status("Audio session timed out.");}
+                    if(await Task.WhenAny(read,Task.Delay(180000))!=read) {
+                        if(recording==proc) {StopRecording();Status("Speech session timed out.");}
                         break;
                     }
                     if(recording!=proc || closing) break;
                     string line=await read;
-                    if(line==null) {Status("Audio helper exited unexpectedly. Try again.");break;}
+                    if(line==null) {Status("Speech helper exited unexpectedly. Try again.");break;}
                     var reply=json.Deserialize<AudioReply>(line);
-                    if(reply==null) {Status("Audio helper returned an empty response.");break;}
+                    if(reply==null) {Status("Speech helper returned an empty response.");break;}
                     if(reply.error!=null) {Status(reply.error);break;}
-                    if(list) {
+                    if(reply.progress.HasValue) {
+                        Status("Downloading and checking "+spec+" · "+reply.progress+"%");
+                        continue;
+                    }
+                    if(reply.installed) Status("Verified. Hold the microphone to speak offline.");
+                    else if(list) {
                         device.ItemsSource=reply.devices;
                         device.SelectedItem=Array.Find(reply.devices,m=>m.isDefault);
                         bool found=reply.devices.Length>0;
                         Get<StackPanel>("Dictation").Visibility=found?Visibility.Visible:Visibility.Collapsed;
-                        if(!found) Status("No microphone found. Connect one and check Input in Windows Sound settings.");
+                        if(!found) Status("No microphone found. Check Input in Windows Sound settings.");
                         else if(device.SelectedItem==null) Status("Choose a microphone, then press Start recording.");
-                        else Status("Windows default selected. Press Start recording when ready.");
+                        else Status("Using your Windows default. Choose another microphone only if needed.");
                     } else if(reply.ready) {
-                        record.Content="Send audio to OpenAI";
-                        record.IsEnabled=true;
-                        Label("Recording","#F85A2A");
-                        Status("Recording for up to 60 seconds. Stop discards unsent audio.");
+                        if(!finishingSpeech) {
+                            record.Content="Finish recording";
+                            record.IsEnabled=!hold;
+                            Label("Recording","#F85A2A");
+                            Status(hold?"Listening. Release to finish.":"Recording for up to 60 seconds. Stop discards audio.");
+                        }
                         continue;
                     } else if(reply.full) {
-                        Label("Recorded","#E69C0A");
-                        Status("60-second limit reached. Choose Send audio to OpenAI or Stop.");
+                        Status("60-second limit reached. Finishing recording…");
+                        FinishSpeech();
+                        continue;
+                    } else if(reply.confirm) {
+                        var choice=MessageBox.Show(win,"Send this recording to "+spec+" for transcription? Charges may apply.",
+                            "Share audio",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
+                        if(recording!=proc || closing) break;
+                        if(choice!=MessageBoxResult.Yes) {Status("Recording discarded. No audio sent.");break;}
+                        proc.StandardInput.WriteLine("transcribe");
+                        Status("Transcribing with "+vendor+"…");
                         continue;
                     } else if(!String.IsNullOrWhiteSpace(reply.text)) {
                         Request.Text=reply.text;
@@ -113,14 +205,12 @@ partial class Program
             } catch(Exception e) {
                 if(recording==proc || recording==null) {
                     Diagnostic("dictation",e.GetType().Name);
-                    if(!closing) Status("Audio session interrupted. Check the device and runtime.");
+                    if(!closing) Status("Speech interrupted. Check the device and runtime.");
                 }
             } finally {
                 if(recording==proc) StopRecording();
                 if(!closing && recording==null) {
-                    Btn("Devices").IsEnabled=device.IsEnabled=record.IsEnabled=true;
-                    Btn("Talk").IsEnabled=Hands.IsEnabled=Btn("Wave").IsEnabled=Btn("Run").IsEnabled=true;
-                    Btn("Fold").IsEnabled=Btn("Settings").IsEnabled=Btn("ModelLink").IsEnabled=true;
+                    SpeechBusy(false);
                     record.Content="Start recording";
                     Label("Ready","#28A578");
                 }

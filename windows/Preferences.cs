@@ -9,7 +9,7 @@ using System.Windows.Controls;
 partial class Program
 {
     public class Preferences {
-        public string Provider, Model, Mode;
+        public string Provider, Model, Mode, Speech;
         public bool Dark;
         public int Limit;
     }
@@ -104,6 +104,8 @@ partial class Program
             if(File.Exists(path) && new FileInfo(path).Length<4096) {
                 var p=new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(path));
                 if(p!=null) {
+                    int speech=Array.IndexOf(SpeechSpecs,p.Speech);
+                    if(speech>=0) Get<ComboBox>("SpeechEngine").SelectedIndex=speech;
                     if(Get<ComboBox>("Provider").Items.Contains(p.Provider) && ValidModel(p.Model)) {
                         Get<ComboBox>("Provider").SelectedItem=p.Provider;
                         Get<TextBox>("Model").Text=p.Model;
@@ -115,7 +117,7 @@ partial class Program
             }
         } catch(Exception e) {Diagnostic("settings-read",e.GetType().Name);}
         if(review) return;
-        foreach(string name in new[]{"Limit","Provider"})
+        foreach(string name in new[]{"Limit","Provider","SpeechEngine"})
             Get<ComboBox>(name).SelectionChanged+=delegate {preferencesChanged=true;};
         Get<TextBox>("Model").TextChanged+=delegate {preferencesChanged=true;};
         Get<CheckBox>("Dark").Click+=delegate {preferencesChanged=true;};
@@ -125,7 +127,7 @@ partial class Program
         if(!preferencesChanged || review || exportOnly) return;
         string model=Get<TextBox>("Model").Text.Trim();
         bool save=ValidModel(model);
-        var p=new Preferences { Provider=save?(string)Get<ComboBox>("Provider").SelectedItem:"Codex CLI",
+        var p=new Preferences { Speech=SpeechSpec, Provider=save?(string)Get<ComboBox>("Provider").SelectedItem:"Codex CLI",
             Model=save?model:"default",Mode=mode,Dark=Get<CheckBox>("Dark").IsChecked==true,
             Limit=(int)Get<ComboBox>("Limit").SelectedItem };
         try {

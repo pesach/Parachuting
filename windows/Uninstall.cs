@@ -118,7 +118,7 @@ internal static class Uninstall
             File.Delete(remover);
             Registry.CurrentUser.DeleteSubKey(Registration, false);
             if (Directory.GetFileSystemEntries(root).Length == 0) Directory.Delete(root);
-            string[] keyNames = { "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY" };
+            string[] keyNames = { "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY" };
             bool hasKeys = false;
             foreach (var name in keyNames) if (Credentials.Exists(name)) { hasKeys = true; break; }
             if (hasKeys && MessageBox.Show("Also remove API keys saved by Parachuting in Windows Credential Manager?",

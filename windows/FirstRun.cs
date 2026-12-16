@@ -123,6 +123,11 @@ partial class Program
             Btn("GuideRemoveKey").IsEnabled=Credentials.Source(Credentials.EnvName(suggested))=="credential";
         }
         RefreshSettingsKey();
+        string speechEnv=Credentials.EnvName(SpeechVendor);
+        if(speechEnv!=null) {
+            Get<TextBlock>("SpeechKeyStatus").Text=KeyStatusText(SpeechVendor);
+            Btn("RemoveSpeechKey").IsEnabled=Credentials.Source(speechEnv)=="credential";
+        }
     }
 
     void Suggest(string name)

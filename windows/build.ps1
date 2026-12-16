@@ -97,7 +97,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'freefall') 
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     [IO.File]::Copy($file.FullName, $target)
 }
-& (Join-Path $runtime 'python.exe') -B -I -c 'import freefall.windows, freefall.cli, freefall.server, freefall.mcp, mcp, sounddevice, win32api, win32job, pythoncom, PIL.Image, ssl'
+& (Join-Path $runtime 'python.exe') -B -I -c 'import onnx_asr, onnxruntime, numpy, freefall.windows_audio, freefall.windows, freefall.cli, freefall.server, freefall.mcp, mcp, sounddevice, win32api, win32job, pythoncom, PIL.Image, ssl'
 if ($LASTEXITCODE) { throw 'Embedded Python failed import verification.' }
 if ($RuntimeOnly) { Write-Output $runtime; return }
 

@@ -47,6 +47,7 @@ public static class Credentials
         switch (provider.Trim().ToLowerInvariant())
         {
             case "openai": return "OPENAI_API_KEY";
+            case "deepseek": return "DEEPSEEK_API_KEY";
             case "anthropic":
             case "claude": return "ANTHROPIC_API_KEY";
             case "gemini": return "GEMINI_API_KEY";

@@ -1,9 +1,10 @@
-"""Optional, explicitly confirmed OpenAI dictation. Audio stays in memory."""
+"""Windows dictation. Stop capture before requesting consent for each cloud upload."""
 import asyncio
 import json
 import sys
 import threading
 
+from .audio.local_speech import install, is_local, problem
 from .audio.stt import make_stt
 from .config import Config, DEFAULT_BASE_URLS
 from .providers._http import aclose_all
@@ -33,17 +34,62 @@ def devices():
     return sorted(choices, key=lambda item: not item["isDefault"])
 
 
-async def record():
+CLOUD = {"openai:gpt-4o-mini-transcribe", "gemini:gemini-3.5-flash-lite", "deepseek:asr"}
+
+
+def check_engine(spec, cfg):
+    if is_local(spec):
+        return problem(spec)
+    if spec not in CLOUD:
+        return "Choose a supported speech engine."
+    vendor = spec.split(":")[0]
+    if cfg.base_url(vendor) != DEFAULT_BASE_URLS[vendor]:
+        return "Remove the custom speech endpoint to use cloud dictation."
+    if not cfg.api_key(vendor):
+        return "Save the speech provider key in Settings or select Windows speech."
+    return None
+
+
+def download(spec, watch_parent=False):
+    if not is_local(spec):
+        raise ValueError("Unknown speech model")
+    cancelled = threading.Event()
+
+    def watch():
+        import os
+        os.read(sys.stdin.fileno(), 1)
+        cancelled.set()
+
+    if watch_parent:
+        threading.Thread(target=watch, daemon=True).start()
+    last = -1
+
+    def progress(fraction):
+        nonlocal last
+        if cancelled.is_set():
+            raise InterruptedError("Download cancelled")
+        percent = min(100, int(fraction * 100))
+        if percent > last:
+            print(json.dumps({"progress": percent}), flush=True)
+            last = percent
+
+    install(spec, progress=progress)
+    return {"installed": True}
+
+
+async def record(spec):
     import sounddevice as sd
 
     cfg = Config()
-    if cfg.base_url("openai") != DEFAULT_BASE_URLS["openai"]:
-        return {"error": "Remove the custom OpenAI endpoint to use dictation."}
-    if not cfg.api_key("openai"):
-        return {"error": "Connect OpenAI in settings or use the main microphone for Windows dictation."}
+    error = check_engine(spec, cfg)
+    if error:
+        return {"error": error}
     selected = json.loads(sys.stdin.readline())
-    if selected not in devices():
-        return {"error": "Your microphone changed. Open OpenAI dictation again to refresh the list."}
+    available = devices()
+    if selected is None:
+        selected = next((d for d in available if d["isDefault"]), None)
+    if selected not in available:
+        return {"error": "Check your Windows input device or refresh microphones in Settings."}
     index = selected["index"]
     rate = int(sd.query_devices(index)["default_samplerate"])
     audio = bytearray()
@@ -51,7 +97,7 @@ async def record():
     submit = []
 
     def wait_for_user():
-        if sys.stdin.readline().strip() == "transcribe":
+        if sys.stdin.readline().strip() == "finish":
             submit.append(True)
         finished.set()
 
@@ -67,22 +113,39 @@ async def record():
         print('{"full":true}', flush=True)
         finished.wait()
     if not submit or len(audio) < rate // 2:
-        return {"error": "Hold a recording between 0.25 and 60 seconds. No audio sent."}
+        return {"error": "Speak for at least a quarter second after Recording appears. No audio sent."}
+    if spec in CLOUD:
+        print('{"confirm":true}', flush=True)
+        if sys.stdin.readline().strip() != "transcribe":
+            return {"error": "Recording discarded."}
     try:
-        stt = make_stt("openai:gpt-4o-mini-transcribe", cfg)
+        stt = make_stt(spec, cfg)
         return {"text": await stt.transcribe(bytes(audio), rate)}
     finally:
         await aclose_all()
 
 
-if __name__ == "__main__":
+def main():
     try:
         if sys.argv[1:] == ["devices"]:
-            print(json.dumps({"devices": devices()}))
-        elif sys.argv[1:] == ["record"]:
-            print(json.dumps(asyncio.run(record())))
-    except Exception:
-        if sys.argv[1:] == ["devices"]:
-            print(json.dumps({"error": "Check the input device in Windows Sound settings and try again."}))
+            return {"devices": devices()}
+        elif sys.argv[1] in {"install", "install-ui"}:
+            return download(sys.argv[2], sys.argv[1] == "install-ui")
+        elif sys.argv[1] == "record":
+            return asyncio.run(record(sys.argv[2]))
         else:
-            print(json.dumps({"error": "Check your microphone access, OpenAI key and connection."}))
+            return {"error": "Choose a speech command."}
+    except Exception:
+        if sys.argv[1:2] in (["install"], ["install-ui"]):
+            message = "Download or verification failed. Check your connection and free disk space, then retry."
+        elif sys.argv[1:2] == ["devices"]:
+            message = "Check the input device in Windows Sound settings and try again."
+        elif sys.argv[-1] in CLOUD:
+            message = "Check microphone access, provider key, quota and connection."
+        else:
+            message = "Check microphone access and reinstall the selected speech model."
+        return {"error": message}
+
+
+if __name__ == "__main__":
+    print(json.dumps(main()))

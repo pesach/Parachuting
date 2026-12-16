@@ -585,7 +585,7 @@ def build_parser() -> argparse.ArgumentParser:
         r.add_argument("--decider", help="local | openai:gpt-6-luna | structured:<provider> | jev")
         r.add_argument("--voice", action="store_true", help="listen on the microphone")
         r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
-        r.add_argument("--stt", help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe")
+        r.add_argument("--stt", help="speech engine (openai:gpt-4o-mini-transcribe, gemini:<model>, deepseek:asr, parakeet:v3, canary:180m-flash, whisper:small or whisper:turbo)")
         r.add_argument("--yes-live", action="store_true", help="skip the interactive live-mode confirmation")
         r.add_argument("--max-turns", type=int)
         r.add_argument("--fps", type=float)
