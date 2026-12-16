@@ -13,6 +13,7 @@ partial class Program
         public string Id {get;set;}
         public string Request {get;set;}
         public string WindowTitle {get;set;}
+        public string AppPath {get;set;}
         public int IntervalMinutes {get;set;}
         public string NextRunUtc {get;set;}
         public string LastStatus {get;set;}
@@ -52,10 +53,8 @@ partial class Program
 
     void AddSchedule()
     {
-        if(review) return;
-        if(mode=="Preview" && (AreaOnly || Walkthrough)) {
-            Status("Area questions and walkthroughs require a person. Turn them off to schedule a regular Preview.");return;
-        }
+        string pause=SchedulePause();
+        if(pause!=null) {Status(pause);return;}
         string req=Request.Text.Trim();
         if(String.IsNullOrWhiteSpace(req) || Target.SelectedItem==null) {
             Status("Select a window and enter a request first, then click Add schedule.");
@@ -65,7 +64,8 @@ partial class Program
             Status("Maximum 8 scheduled checks reached. Remove one first.");
             return;
         }
-        string title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
+        var selected=(KeyValuePair<long,string>)Target.SelectedItem;
+        string title=selected.Value;
         int minutes=ParseIntervalMinutes((string)Get<ComboBox>("ScheduleInterval").SelectedItem);
         var item=new ScheduleItem {
             Id=Guid.NewGuid().ToString("N").Substring(0,8),
@@ -73,6 +73,14 @@ partial class Program
             NextRunUtc=ComputeNextRun(DateTime.UtcNow,minutes).ToString("o"),
             LastStatus="Scheduled (Preview)"
         };
+        try {
+            var owner=Desktop.Identity(selected.Key);
+            item.AppPath=Desktop.AppPath(selected.Key);
+            if(ResolveSchedule(item)!=selected.Key || !ReferenceEquals(owner,Desktop.Identity(selected.Key))) {
+                Status("Window changed. Refresh and select it again.");return;
+            }
+        } catch(InvalidOperationException e) {Status(e.Message);return;}
+        catch(Exception) {Status("Cannot verify this window. Refresh and try again.");return;}
         schedules.Add(item);
         SaveSchedules();
         RenderSchedules();
@@ -83,7 +91,7 @@ partial class Program
     {
         string path=Path.Combine(DataPath,"schedules.json");
         try {
-            if(File.Exists(path) && new FileInfo(path).Length<32768) {
+            if(File.Exists(path) && new FileInfo(path).Length<1048576) {
                 var items=new JavaScriptSerializer().Deserialize<ScheduleItem[]>(File.ReadAllText(path));
                 if(items!=null) {
                     foreach(var s in items) {
@@ -133,6 +141,8 @@ partial class Program
             var runNow=new Button {Content="Run now",FontSize=11,Padding=new Thickness(5,1,5,1),ToolTip="Run this Preview check now"};
             runNow.SetResourceReference(Button.BackgroundProperty,"Surface");
             DockPanel.SetDock(runNow,Dock.Right);
+            bool bound=!String.IsNullOrWhiteSpace(item.AppPath);
+            runNow.IsEnabled=bound;
             runNow.Click+=delegate { TriggerSchedule(item); };
             top.Children.Add(runNow);
             top.Children.Add(new TextBlock {
@@ -144,60 +154,94 @@ partial class Program
             string nextText=DateTime.TryParse(item.NextRunUtc,null,System.Globalization.DateTimeStyles.RoundtripKind,out next)
                 ? next.ToLocalTime().ToString("HH:mm") : "—";
             var sub=new TextBlock {
-                Text=item.WindowTitle+" · next "+nextText+" · "+(item.LastStatus ?? "Idle"),
-                FontSize=11, TextTrimming=TextTrimming.CharacterEllipsis
+                Text=item.WindowTitle+(bound?" · next "+nextText:""),
+                ToolTip=item.WindowTitle, FontSize=11, TextTrimming=TextTrimming.CharacterEllipsis
             };
             sub.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
             stack.Children.Add(sub);
+            var detail=new TextBlock {
+                Text=bound?(item.LastStatus ?? "Idle"):
+                    "Paused. Select the original window, remove this old schedule and add it again.",
+                FontSize=11, TextWrapping=TextWrapping.Wrap
+            };
+            detail.SetResourceReference(TextBlock.ForegroundProperty,bound?"Muted":"Danger");
+            stack.Children.Add(detail);
             card.Child=stack;
             list.Children.Add(card);
         }
     }
 
+    // Timer and Run now must agree. Defer instead of queuing a stale window.
+    string SchedulePause()
+    {
+        if(closing || review || exportOnly || Guiding || loadingReview || localRequest!=null)
+            return "Paused during setup or external review.";
+        if(AreaOnly || Walkthrough) return "Paused. Turn off area selection and walkthrough in Preview.";
+        if(recording!=null || voice.Transcribing || voice.Listening || Narrating)
+            return "Paused while recording, listening or speaking.";
+        if(active!=null || taskQueue.Count!=0) return "Paused until the current tasks finish.";
+        return null;
+    }
+
+    // Never silently bind a title-only legacy schedule to whichever app opens first.
+    static long ResolveSchedule(ScheduleItem item)
+    {
+        if(String.IsNullOrWhiteSpace(item.AppPath))
+            throw new InvalidOperationException("Remove this old schedule and add it again.");
+        // Desktop.Windows uses a 512-character buffer including the terminator.
+        if(item.WindowTitle.Length>=511)
+            throw new InvalidOperationException("This window title is too long to match safely.");
+        long match=0;
+        foreach(var pair in Desktop.Windows()) {
+            if(!String.Equals(pair.Value,item.WindowTitle,StringComparison.Ordinal)) continue;
+            if(!SameApp(Desktop.AppPath(pair.Key),item.AppPath)) continue;
+            if(match!=0) throw new InvalidOperationException("Multiple matching windows. Close duplicates and retry.");
+            match=pair.Key;
+        }
+        if(match==0) throw new InvalidOperationException("Open the original app with the exact scheduled title.");
+        Desktop.Identity(match);
+        return match;
+    }
+
+    void ValidateScheduledTarget(string scheduleId,long hwnd)
+    {
+        var item=schedules.Find(s=>s.Id==scheduleId);
+        if(item==null || ResolveSchedule(item)!=hwnd)
+            throw new InvalidOperationException("Scheduled window changed. Review the schedule.");
+    }
+
     void CheckSchedules()
     {
-        if(closing || review || Guiding || loadingReview || recording!=null || voice.Transcribing || (mode=="Preview" && (AreaOnly || Walkthrough))) return;
+        if(closing || review || exportOnly) return;
         var now=DateTime.UtcNow;
-        foreach(var item in new List<ScheduleItem>(schedules)) {
+        foreach(var item in schedules) {
+            if(String.IsNullOrWhiteSpace(item.AppPath)) continue;
             DateTime due;
             if(!DateTime.TryParse(item.NextRunUtc,null,System.Globalization.DateTimeStyles.RoundtripKind,out due)) continue;
             if(due<=now) {
-                item.NextRunUtc=ComputeNextRun(now,item.IntervalMinutes).ToString("o");
-                SaveSchedules();
-                TriggerSchedule(item);
+                TriggerSchedule(item,true);
                 break;
             }
         }
     }
 
-    void TriggerSchedule(ScheduleItem item)
+    void TriggerSchedule(ScheduleItem item,bool automatic=false)
     {
-        if(closing || review || Guiding) return;
-        Dictionary<long,string> open;
-        try { open=Desktop.Windows(); }
-        catch(Exception) { item.LastStatus="Could not list windows"; RenderSchedules(); return; }
-        long matchHwnd=0;
-        string matchTitle=null;
-        foreach(var kv in open) {
-            if(String.Equals(kv.Value,item.WindowTitle,StringComparison.OrdinalIgnoreCase)) {
-                matchHwnd=kv.Key; matchTitle=kv.Value; break;
-            }
-            if(matchHwnd==0 && kv.Value.IndexOf(item.WindowTitle,StringComparison.OrdinalIgnoreCase)>=0) {
-                matchHwnd=kv.Key; matchTitle=kv.Value;
-            }
-        }
-        if(matchHwnd==0) {
-            item.LastStatus="Window not open at "+DateTime.Now.ToString("HH:mm");
-            SaveSchedules();
-            RenderSchedules();
+        string pause=SchedulePause();
+        if(pause!=null) {
+            if(!automatic) Status(pause);
+            if(item.LastStatus!=pause) {item.LastStatus=pause;RenderSchedules();}
             return;
         }
-        // Strictly enforce Preview mode for scheduled checks (never clicks or types unattended).
-        if(active!=null) {
-            EnqueueTask(matchHwnd,matchTitle,"Preview",item.Request,item.Id);
-        } else {
-            ExecuteTask(matchHwnd,matchTitle,"Preview",item.Request,item.Id);
+        if(automatic) {
+            item.NextRunUtc=ComputeNextRun(DateTime.UtcNow,item.IntervalMinutes).ToString("o");
+            SaveSchedules();
         }
+        long hwnd;
+        try {hwnd=ResolveSchedule(item);}
+        catch(InvalidOperationException e) {MarkScheduleFinished(item.Id,e.Message);return;}
+        catch(Exception) {MarkScheduleFinished(item.Id,"Cannot verify this window. Refresh and try again.");return;}
+        ExecuteTask(hwnd,item.WindowTitle,"Preview",item.Request,item.Id);
     }
 
     void MarkScheduleFinished(string scheduleId,string status)
