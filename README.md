@@ -7,7 +7,7 @@
   Use OpenAI, Claude, Gemini, OpenRouter, Codex CLI, or local open-source servers (LM Studio, vLLM, llama.cpp, Ollama) with any window you choose.
 </p>
 <p align="center">
-  <a href="https://github.com/pesach/Parachuting/releases/tag/v0.1.0-preview.11">Download</a> ·
+  <a href="https://github.com/pesach/Parachuting/releases/tag/v0.1.0-preview.12">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#connect-a-model">Connect a model</a> ·
   <a href="#choose-your-voice-engine">Voice options</a> ·
@@ -32,7 +32,7 @@ Start by asking **“Where do I change the font?”** or **“Which option is se
 
 ## Quick start
 
-1. **Install** — Download the [per-user installer](https://github.com/pesach/Parachuting/releases/download/v0.1.0-preview.11/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/Parachuting/releases/download/v0.1.0-preview.11/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
+1. **Install** — Download the [per-user installer](https://github.com/pesach/Parachuting/releases/download/v0.1.0-preview.12/ParachutingSetup.exe) or [portable ZIP](https://github.com/pesach/Parachuting/releases/download/v0.1.0-preview.12/Parachuting-Windows-x64.zip) *(Windows x64, .NET Framework 4.8; Python is bundled, preview is unsigned)*. See [upgrade & uninstall notes](windows/PACKAGING.md).
 2. **Try it right away** — On first launch, the built-in tour lets you inspect buttons in any open window (like Calculator) with no account or API key required.
 3. **Connect a model** — Pick one provider below, paste your API key in Parachuting, and try a request in **Preview**.
 4. **Go live when ready** — Switch to **Background** or **Drive**, review each step with **Approve once**, and stop anytime with **Stop**, **Esc twice**, or **Ctrl+Alt+F9**.
@@ -106,7 +106,7 @@ For developers, the separate session server accepts these model IDs with `serve 
 
 ## Guided Preview and privacy
 
-These features are in the **Preview 12 source build**. The public download above is Preview 11.
+New in **Preview 12** — follow a task step by step, ask about a selected area, or block an app from capture and control.
 
 ### Learn a task without handing over the mouse
 
