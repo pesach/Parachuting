@@ -37,6 +37,14 @@ def client(base_url: str = "") -> httpx.AsyncClient:
     return c
 
 
+def _request_client(url: str, base_url: str) -> httpx.AsyncClient:
+    # Derive proxy policy from the destination even when an adapter omits its pool key.
+    if base_url and _loopback(url) == _loopback(base_url):
+        return client(base_url)
+    origin = httpx.URL(url).copy_with(username="", password="", path="", query=None, fragment=None)
+    return client(str(origin))
+
+
 async def aclose_all() -> None:
     for c in list(_clients.values()):
         await c.aclose()
@@ -69,7 +77,7 @@ async def sse_json(
     base_url: str = "",
 ) -> AsyncIterator[dict[str, Any]]:
     """POST `payload` and yield each SSE `data:` JSON object as it arrives."""
-    c = client(base_url)
+    c = _request_client(url, base_url)
     async with c.stream("POST", url, headers=headers, json=payload) as resp:
         if timing:
             timing.mark_headers()
@@ -92,7 +100,7 @@ async def sse_json(
 async def post_json(
     url: str, *, headers: dict[str, str], payload: dict[str, Any], base_url: str = "", timeout: float | None = None
 ) -> dict[str, Any]:
-    c = client(base_url)
+    c = _request_client(url, base_url)
     resp = await c.post(url, headers=headers, json=payload, timeout=timeout or DEFAULT_TIMEOUT)
     if resp.status_code >= 400:
         raise ProviderError(f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(resp.content)}")

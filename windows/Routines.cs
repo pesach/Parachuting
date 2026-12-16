@@ -16,7 +16,7 @@ partial class Program
     public class LibraryEntry { public string App, Button, Note; }
 
     static bool SameApp(string a,string b) {
-        return !String.IsNullOrEmpty(a) && String.Equals(a,b,StringComparison.OrdinalIgnoreCase);
+        return Desktop.CanBindApp(a) && String.Equals(a,b,StringComparison.OrdinalIgnoreCase);
     }
 
     static string EntryId(LibraryEntry item)
@@ -172,6 +172,7 @@ partial class Program
                 long hwnd=(long)Target.SelectedValue;
                 Desktop.Identity(hwnd);
                 string path=Desktop.AppPath(hwnd);
+                if(!Desktop.CanBindApp(path)) {Status("Shared Windows hosts cannot have app notes.");return;}
                 edit(path,ReadAppNote(path));
             } catch(InvalidDataException) {
                 Status("This note cannot be read. Remove the unreadable item in History before saving a new note.");
@@ -201,7 +202,9 @@ partial class Program
                     string label=Path.GetFileName(item.App)+" · "+(item.Button==null?"App note":item.Button);
                     box.Children.Add(new TextBlock {Text=label,ToolTip=item.App,FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,1)});
                     var row=new WrapPanel();
-                    row.Children.Add(item.Button==null?LibraryButton("Edit",()=>edit(item.App,item.Note)):
+                    if(!Desktop.CanBindApp(item.App))
+                        row.Children.Add(new TextBlock {Text="Unavailable for shared Windows hosts.",TextWrapping=TextWrapping.Wrap});
+                    else row.Children.Add(item.Button==null?LibraryButton("Edit",()=>edit(item.App,item.Note)):
                         LibraryButton("Review",()=>ReviewRoutine(item)));
                     row.Children.Add(LibraryButton("Remove",delegate {
                         if(MessageBox.Show(win,"Remove "+label+" from this PC?","Remove saved item",

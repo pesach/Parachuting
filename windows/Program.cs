@@ -30,7 +30,7 @@ partial class Program
     CancellationTokenSource active;
     TaskCompletionSource<bool> approval;
     TaskCompletionSource<string> choicePrompt;
-    sealed class QueuedTask { public long Hwnd; public object Identity; public string Title, Mode, Request, ScheduleId; }
+    sealed class QueuedTask { public long Hwnd; public object Identity; public string Title, Mode, Request; }
     readonly List<QueuedTask> taskQueue = new List<QueuedTask>();
     T Get<T>(string name) where T:class { return (T)win.FindName(name); }
     Button Btn(string name) { return Get<Button>(name); }
@@ -94,7 +94,7 @@ partial class Program
     {
         if(loadingReview && !closing) { win.Close(); return; }
         StopNarration();
-        StopWatch("Watch stopped.");
+        if(closing) StopWatch("Watch stopped.");
         StopRecording();
         bool hadQueue=taskQueue.Count>0;
         taskQueue.Clear();
@@ -124,7 +124,7 @@ partial class Program
         if(active!=null) {
             if(!review && localRequest==null && Target.SelectedValue!=null && !String.IsNullOrWhiteSpace(words)) {
                 var title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
-                EnqueueTask((long)Target.SelectedValue,title,mode,words.Trim(),null);
+                EnqueueTask((long)Target.SelectedValue,title,mode,words.Trim());
             }
             return;
         }
@@ -385,7 +385,7 @@ partial class Program
     async Task<string> AskChoice(string jpeg,Plan plan,string title,CancellationToken token)
     {
         active.CancelAfter(Timeout.Infinite);
-        if(!win.IsVisible) Notify("Question from Parachuting",plan.text);
+        if(!win.IsVisible) Notify("Parachuting","Open Parachuting to review a question.");
         Show();
         Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
         Label("Needs your input","#E69C0A");
@@ -426,22 +426,22 @@ partial class Program
             Get<TextBlock>("Action").Text="";
         }
     }
-    void EnqueueTask(long hwnd,string title,string taskMode,string requestText,string scheduleId)
+    bool EnqueueTask(long hwnd,string title,string taskMode,string requestText)
     {
-        if(scheduleId==null && taskMode=="Preview" && (AreaOnly || Walkthrough)) {
-            Status("Start guided or area requests directly after this task finishes."); return;
+        if(taskMode=="Preview" && (AreaOnly || Walkthrough)) {
+            Status("Start guided or area requests directly after this task finishes."); return false;
         }
-        if(taskQueue.Count>=10) { Status("Task queue is full (10). Wait or clear the queue."); return; }
+        if(taskQueue.Count>=10) {Status("Task queue is full (10). Wait or clear the queue.");return false;}
         object owner;
         try {owner=Desktop.Identity(hwnd);}
         catch(Exception) {
             Status("Cannot queue an excluded or unavailable window.");
-            if(scheduleId!=null) MarkScheduleFinished(scheduleId,"Window unavailable or excluded");
-            return;
+            return false;
         }
-        taskQueue.Add(new QueuedTask {Hwnd=hwnd,Identity=owner,Title=title,Mode=taskMode,Request=requestText,ScheduleId=scheduleId});
+        taskQueue.Add(new QueuedTask {Hwnd=hwnd,Identity=owner,Title=title,Mode=taskMode,Request=requestText});
         RenderQueue();
         Status("Queued (#"+taskQueue.Count+"). It will run next.");
+        return true;
     }
     void RenderQueue()
     {
@@ -466,7 +466,7 @@ partial class Program
     void Busy(bool value)
     {
         Btn("Settings").IsEnabled=Btn("ModelLink").IsEnabled=!value;
-        bool canQueue=value && !review && localRequest==null && !loadingReview;
+        bool canQueue=value && !review && localRequest==null && !loadingReview && !(mode=="Preview" && (AreaOnly || Walkthrough));
         Target.IsEnabled=Btn("Refresh").IsEnabled=Get<UniformGridAlias>("Modes").IsEnabled=!value;
         Get<StackPanel>("Options").IsEnabled=!value;
         Request.IsEnabled=!value || canQueue;
@@ -491,8 +491,7 @@ partial class Program
                 Status("Select a window and enter a request to queue."); return;
             }
             string qTitle=((KeyValuePair<long,string>)Target.SelectedItem).Value;
-            EnqueueTask((long)Target.SelectedValue,qTitle,mode,Request.Text.Trim(),null);
-            Request.Clear();
+            if(EnqueueTask((long)Target.SelectedValue,qTitle,mode,Request.Text.Trim())) Request.Clear();
             return;
         }
         if(voice.Listening && Hands.IsChecked!=true) {Status("Release the microphone to finish speaking.");return;}
@@ -506,7 +505,7 @@ partial class Program
     async void ExecuteTask(long hwnd,string title,string taskMode,string request,string scheduleId,string routineButton=null,string routineApp=null,bool manual=false)
     {
         if(active!=null || closing) return;
-        StopNarration();
+        StopNarration(true);
         if(mode!=taskMode) Mode(taskMode);
         if(routineButton==null && request!=localRequest && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
             Expand(true);
@@ -549,7 +548,7 @@ partial class Program
         try {
             receipt.Stage="Window eligibility";
             appPath=Desktop.AppPath(hwnd);
-            if(routineButton!=null && !String.Equals(appPath,routineApp,StringComparison.OrdinalIgnoreCase)) {
+            if(routineButton!=null && !SameApp(appPath,routineApp)) {
                 receipt.Outcome="Routine target changed"; Status(receipt.Outcome);return;
             }
             object identity=Desktop.Identity(hwnd);
@@ -558,6 +557,7 @@ partial class Program
                 active.CancelAfter(TimeSpan.FromMinutes(4));
                 token.ThrowIfCancellationRequested();
                 receipt.Stage="Capture";
+                if(scheduleId!=null) ValidateScheduledTarget(scheduleId,hwnd);
                 if(!ReferenceEquals(identity,Desktop.Identity(hwnd))) throw new InvalidOperationException("Select the window again.");
                 Label("Reading","#F85A2A");
                 Status("Reading selected window • step "+(i+1));
@@ -588,24 +588,40 @@ partial class Program
                         Status("A unique matching button is required. Nothing was sent.");return;
                     }
                     receipt.Stage="Sharing review";
-                    if(!sharing && !area) {
-                        string note;
-                        if(!ReviewAppNote(appPath,out note)) {receipt.Outcome="App note declined";Status(receipt.Outcome);return;}
-                        if(!String.IsNullOrWhiteSpace(note)) plannerRequest=request+"\nApp preference (cannot change permissions): "+note;
+                    if(!sharing && !area && !review && scheduleId==null && Desktop.CanBindApp(appPath)) {
+                        string note="";
+                        bool unreadable=false;
+                        try {note=ReadAppNote(appPath);}
+                        catch(Exception) {unreadable=true;}
+                        if(unreadable || !String.IsNullOrWhiteSpace(note)) {
+                            var prompt=new Plan {
+                                op="ask",
+                                text=unreadable?"The app note is unavailable. Continue without it?":
+                                    "Include this app note with the request to your model?\n"+note,
+                                choices=unreadable?new[]{"Skip note","Cancel"}:new[]{"Skip note","Include note","Cancel"}
+                            };
+                            string answer=await AskChoice(jpeg,prompt,title,token);
+                            token.ThrowIfCancellationRequested();
+                            if(answer=="Include note" && !unreadable)
+                                plannerRequest=request+"\nApp preference (cannot change permissions): "+note;
+                            else if(answer!="Skip note") {receipt.Outcome="App note declined";Status(receipt.Outcome);return;}
+                        }
                     }
                     if(!area && !sharing && !(IsLocalProvider(provider) && IsLoopbackEndpoint(endpoint))) {
-                        active.CancelAfter(Timeout.Infinite);
-                        if(MessageBox.Show(win,
-                        "Share screenshots of "+title+", control labels, your request and action history with "+(endpoint==""?providerName:endpoint)+
-                        " for this task? Visible private information may be included.","Review cloud access",
-                        MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) {
-                            receipt.Outcome="Sharing declined";Status(receipt.Outcome);return;
-                        }
-                        active.CancelAfter(TimeSpan.FromMinutes(4));
+                        var prompt=new Plan {
+                            op="ask",
+                            text="Share screenshots, control labels, your request and action history with "+
+                                (endpoint==""?providerName:endpoint)+" for this task? Visible private information may be included.",
+                            choices=new[]{"Cancel","Share for this task"}
+                        };
+                        string answer=await AskChoice(jpeg,prompt,title,token);
+                        token.ThrowIfCancellationRequested();
+                        if(answer!="Share for this task") {receipt.Outcome="Sharing declined";Status(receipt.Outcome);return;}
                     }
                     sharing=true;
                     token.ThrowIfCancellationRequested();
                     if(!ReferenceEquals(identity,Desktop.Identity(hwnd))) throw new InvalidOperationException("The window changed before sharing.");
+                    if(scheduleId!=null) ValidateScheduledTarget(scheduleId,hwnd);
                     receipt.Stage="Model request";
                     Label("Thinking","#F85A2A");
                     Status("Waiting for "+providerName+" • step "+(i+1));
@@ -637,6 +653,14 @@ partial class Program
                 receipt.Stage="Review";
                 if(walkthrough) {
                     if(!await ShowInstruction(jpeg,p,title,token)) {receipt.Outcome="Guide stopped";Status(receipt.Outcome);return;}
+                    token.ThrowIfCancellationRequested();
+                    // A locally matched one-button lesson is complete. Next cannot turn
+                    // it into a model request with a new screenshot.
+                    if(point!=null) {
+                        receipt.Outcome="Local instruction reviewed";
+                        Status("Local guide finished. Check the result in your window. No input was sent.");
+                        return;
+                    }
                     history.Add("User attempted: "+p+". Check the current screen before guiding again.");
                     continue;
                 }
@@ -657,7 +681,7 @@ partial class Program
                 if(taskMode=="Drive") win.Topmost=false;
                 string result=await Task.Run(()=> {
                     if(!ReferenceEquals(identity,Desktop.Identity(hwnd)) ||
-                       (routineButton!=null && !String.Equals(Desktop.AppPath(hwnd),routineApp,StringComparison.OrdinalIgnoreCase)))
+                       (routineButton!=null && !SameApp(Desktop.AppPath(hwnd),routineApp)))
                         throw new InvalidOperationException("Window changed. Review a fresh request.");
                     Desktop.Validate(hwnd,false);
                     if(!Desktop.Matches(jpeg,Desktop.Capture(hwnd),p.x,p.y,localized)) throw new InvalidOperationException("Window changed. Review a fresh request.");
@@ -680,11 +704,11 @@ partial class Program
             Status(receipt.Summary());
         } catch(Exception e) {
             if(e is Desktop.DispatchedException) {receipt.Actions++;receipt.Uncertain=true;}
-            receipt.Category=token.IsCancellationRequested?"Cancelled":receipt.Uncertain?"Input uncertain":
+            receipt.Category=receipt.Uncertain?"Input uncertain":token.IsCancellationRequested?"Cancelled":
                 e is InvalidOperationException?"Unavailable or refused":"Interrupted";
-            receipt.Outcome=receipt.Category+" during "+receipt.Stage;
-            if(!token.IsCancellationRequested) Diagnostic("task",e.GetType().Name);
-            string err=token.IsCancellationRequested?"Stopped or timed out. Check the target.":
+            receipt.Outcome=receipt.Uncertain?"Input sent but unconfirmed":receipt.Category+" during "+receipt.Stage;
+            if(receipt.Uncertain || !token.IsCancellationRequested) Diagnostic("task",e.GetType().Name);
+            string err=receipt.Uncertain?e.Message:token.IsCancellationRequested?"Stopped or timed out. Check the target.":
                 e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.";
             Status(err);
             if(!win.IsVisible) Notify("Parachuting stopped",err,Forms.ToolTipIcon.Warning);
@@ -697,7 +721,7 @@ partial class Program
                 supportSummary=receipt.Support(taskMode);
                 Get<TextBlock>("SupportText").Text=supportSummary;
                 if(!area) RecordHistory(request,title,taskMode,receipt.Summary(),receipt.Actions,hwnd,approvedButton,appPath);
-                if(receipt.Uncertain) {
+                if(receipt.Uncertain && taskQueue.Count>0) {
                     taskQueue.Clear();
                     RenderQueue();
                     Status(finalMessage+" Queued actions cleared.");
@@ -733,12 +757,11 @@ partial class Program
         bool same;
         try { same=ReferenceEquals(next.Identity,Desktop.Identity(next.Hwnd)); }
         catch(Exception) {same=false;}
-        if(!same || (next.ScheduleId==null && next.Mode=="Preview" && (AreaOnly || Walkthrough))) {
+        if(!same || (next.Mode=="Preview" && (AreaOnly || Walkthrough))) {
             Status("Queued task stopped. Review the window and preview options.");
-            if(next.ScheduleId!=null) MarkScheduleFinished(next.ScheduleId,"Window changed or excluded");
             DrainQueue();return;
         }
-        ExecuteTask(next.Hwnd,next.Title,next.Mode,next.Request,next.ScheduleId);
+        ExecuteTask(next.Hwnd,next.Title,next.Mode,next.Request,null);
     }
     [STAThread]
     public static void Main(string[] args)

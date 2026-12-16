@@ -60,14 +60,14 @@ partial class Program
             var top=new DockPanel();
             var rerun=new Button {Content="Reuse",FontSize=11,Padding=new Thickness(6,2,6,2),ToolTip="Load this request into the input box"};
             rerun.SetResourceReference(Button.BackgroundProperty,"Tile");
-            if(!review && !String.IsNullOrEmpty(item.Button) && !String.IsNullOrEmpty(item.App)) {
+            if(!review && !String.IsNullOrEmpty(item.Button) && Desktop.CanBindApp(item.App)) {
                 rerun.Content="Review";
                 rerun.ToolTip="Find this button again in the selected app and review it in the current mode.";
             }
             DockPanel.SetDock(rerun,Dock.Right);
             rerun.Click+=delegate {
                 if(!HistoryReady()) return;
-                if(!review && !String.IsNullOrEmpty(item.Button) && !String.IsNullOrEmpty(item.App)) {
+                if(!review && !String.IsNullOrEmpty(item.Button) && Desktop.CanBindApp(item.App)) {
                     ReviewRoutine(new LibraryEntry {App=item.App,Button=item.Button});
                     return;
                 }
@@ -76,14 +76,14 @@ partial class Program
                 Refresh();
                 Target.SelectedIndex=-1;
                 try {
-                    if(!String.IsNullOrEmpty(item.App) && SameApp(item.App,Desktop.AppPath(item.Hwnd)))
+                    if(Desktop.CanBindApp(item.App) && SameApp(item.App,Desktop.AppPath(item.Hwnd)))
                         Target.SelectedValue=item.Hwnd;
                 } catch(Exception) { Status("Choose the window again before running this request."); }
                 Get<Border>("HistoryPanel").Visibility=Visibility.Collapsed;
                 Request.Focus();
             };
             top.Children.Add(rerun);
-            if(!review && SafeReviewText(item.Button) && !String.IsNullOrEmpty(item.App)) {
+            if(!review && SafeReviewText(item.Button) && Desktop.CanBindApp(item.App)) {
                 var save=LibraryButton("Save routine",delegate {
                     if(HistoryReady()) SaveRoutine(item.App,item.Button);
                 });

@@ -76,6 +76,7 @@ partial class Program
         try {
             var owner=Desktop.Identity(selected.Key);
             item.AppPath=Desktop.AppPath(selected.Key);
+            if(!Desktop.CanBindApp(item.AppPath)) {Status("Shared Windows hosts cannot be scheduled.");return;}
             if(ResolveSchedule(item)!=selected.Key || !ReferenceEquals(owner,Desktop.Identity(selected.Key))) {
                 Status("Window changed. Refresh and select it again.");return;
             }
@@ -141,7 +142,7 @@ partial class Program
             var runNow=new Button {Content="Run now",FontSize=11,Padding=new Thickness(5,1,5,1),ToolTip="Run this Preview check now"};
             runNow.SetResourceReference(Button.BackgroundProperty,"Surface");
             DockPanel.SetDock(runNow,Dock.Right);
-            bool bound=!String.IsNullOrWhiteSpace(item.AppPath);
+            bool bound=Desktop.CanBindApp(item.AppPath);
             runNow.IsEnabled=bound;
             runNow.Click+=delegate { TriggerSchedule(item); };
             top.Children.Add(runNow);
@@ -161,7 +162,7 @@ partial class Program
             stack.Children.Add(sub);
             var detail=new TextBlock {
                 Text=bound?(item.LastStatus ?? "Idle"):
-                    "Paused. Select the original window, remove this old schedule and add it again.",
+                    String.IsNullOrWhiteSpace(item.AppPath)?"Paused. Select the original window, remove this old schedule and add it again.":"Paused. Shared Windows hosts cannot be scheduled.",
                 FontSize=11, TextWrapping=TextWrapping.Wrap
             };
             detail.SetResourceReference(TextBlock.ForegroundProperty,bound?"Muted":"Danger");
@@ -215,7 +216,7 @@ partial class Program
         if(closing || review || exportOnly) return;
         var now=DateTime.UtcNow;
         foreach(var item in schedules) {
-            if(String.IsNullOrWhiteSpace(item.AppPath)) continue;
+            if(!Desktop.CanBindApp(item.AppPath)) continue;
             DateTime due;
             if(!DateTime.TryParse(item.NextRunUtc,null,System.Globalization.DateTimeStyles.RoundtripKind,out due)) continue;
             if(due<=now) {

@@ -118,11 +118,19 @@ Select **Preview → Ask about this area** and type a question. Drag over part o
 
 To exclude an app altogether, select its window and open **Settings → Never share**. Blocking an executable name applies across its windows and copies, including scheduled checks and externally requested tasks. This blocks access to that app directly. It cannot hide sensitive information displayed inside a different app.
 
+### Keep scheduled checks on the right window
+
+**Upgrading from Preview 11?** Older schedules stay paused because they only saved a window title. Remove each old schedule, choose the intended window and add it again in Settings.
+
+Scheduled checks run in Preview. They require one eligible window with the saved app path and exact title. A missing, renamed, blocked or ambiguous window stops the check. Checks wait while you are recording, listening hands-free, using the guide or selecting an area. **Run now** follows the same rules. Switching away from Preview clears the area and walkthrough selections.
+
+Windows can run multiple apps under the same process (`ApplicationFrameHost.exe`). A **Never share** block on that host covers all of them. Schedules, notes and routines are unavailable for that shared host.
+
 ### Reuse reviewed work
 
-- **History → Note for selected app** saves a preference for the executable path, shared by its windows and browser tabs. You can include, skip or cancel before sharing it with a model.
+- **History → Note for selected app** saves a preference for the executable path, shared by its windows and browser tabs. Choose **Include note**, **Skip note** or **Cancel** before sharing it with a model. Scheduled checks skip notes. If a saved item cannot be read, you can remove it individually in History.
 - **History → Save routine** appears for an exact named button you reviewed. Choose the matching app window and **Review** to locate that button again. A missing or ambiguous match stops the routine. Live input still requires your approval. Routines store the app path and button name. App notes and routines use Windows per-user encryption.
-- **Settings → Watch progress** looks for accessible progress bars in the selected window. Pick one and choose **Watch** for up to 30 minutes. A local notification means the bar reached 100%. A disappearing bar ends the watch without assuming success. No screenshots or clicks are involved.
+- **Settings → Watch progress** looks for accessible progress bars in the selected window. Pick one and choose **Watch** for up to 30 minutes. Stopping a task leaves the watch running. Use **Stop watching** to end it. A completion alert means the bar reached 100%. If the bar disappears or the watch expires while the panel is hidden, a separate alert explains why monitoring ended. No screenshots or clicks are involved.
 - **Settings → Review diagnostics** shows the last task's stage, outcome, turns, answers and sent actions. Review the summary before copying it. It omits titles, prompts, typed text, screenshots, file paths and keys. Nothing is sent automatically.
 
 ## How it works

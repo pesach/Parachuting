@@ -120,10 +120,15 @@ partial class Program
         Get<ComboBox>("ProgressChoices").ItemsSource=null;
         Get<TextBlock>("WatchInfo").Text=message;
     }
+    void EndWatch(string message)
+    {
+        StopWatch(message);
+        if(!closing && !win.IsVisible) Notify("Parachuting",message);
+    }
     async void PollProgress()
     {
         if(watched==null || closing) return;
-        if(DateTime.UtcNow>=watchEnd) {StopWatch("Watch expired after 30 minutes.");return;}
+        if(DateTime.UtcNow>=watchEnd) {EndWatch("Watch expired after 30 minutes.");return;}
         if(polling) return;
         polling=true;
         var item=watched;
@@ -132,13 +137,13 @@ partial class Program
             if(await Task.WhenAny(read,Task.Delay(8000))!=read) throw new TimeoutException();
             double value=await read;
             if(closing || item!=watched) return;
-            if(DateTime.UtcNow>=watchEnd) {StopWatch("Watch expired.");return;}
+            if(DateTime.UtcNow>=watchEnd) {EndWatch("Watch expired.");return;}
             if(value>=1) {
                 StopWatch("Progress reached 100%.");
                 Notify("Parachuting","The watched progress bar reached 100%.");
             } else Get<TextBlock>("WatchInfo").Text=Math.Floor(value*100)+"% · Watching until "+watchEnd.ToLocalTime().ToString("t");
         } catch(Exception) {
-            if(item==watched) StopWatch("Watch ended. Window or progress bar unavailable.");
+            if(item==watched) EndWatch("Watch ended. Window or progress bar unavailable.");
         } finally {polling=false;}
     }
 }

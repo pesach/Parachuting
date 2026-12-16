@@ -46,6 +46,10 @@ partial class Program
     void UpdatePreviewTools()
     {
         if(previewTools==null) return;
+        if(mode!="Preview") {
+            teach.IsChecked=false;
+            askArea.IsChecked=false;
+        }
         previewTools.Visibility=!review && mode=="Preview"?Visibility.Visible:Visibility.Collapsed;
         if(mode=="Preview")
             Get<TextBlock>("Hint").Text=AreaOnly?"Run to select and review a crop before sharing.":
