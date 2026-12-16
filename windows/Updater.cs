@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -67,7 +68,7 @@ partial class Program
     static bool IsOfficialDownload(string url)
     {
         return !String.IsNullOrEmpty(url) &&
-            url.StartsWith("https://github.com/pesach/parachuting/releases/download/",StringComparison.OrdinalIgnoreCase);
+            url.StartsWith("https://github.com/pesach/Parachuting/releases/download/",StringComparison.OrdinalIgnoreCase);
     }
 
     void BindUpdater()
@@ -92,6 +93,26 @@ partial class Program
         }
     }
 
+    static async Task<ReleaseInfo> FindUpdate(HttpClient client,string current)
+    {
+        // GitHub can list preview.10 after preview.2. Compare every page numerically.
+        const int pageSize=20;
+        var serializer=new JavaScriptSerializer();
+        ReleaseInfo newest=null;
+        for(int page=1;;page++) {
+            string url="https://api.github.com/repos/pesach/Parachuting/releases?per_page="+pageSize+"&page="+page;
+            string raw=await client.GetStringAsync(url).ConfigureAwait(false);
+            var list=serializer.Deserialize<ReleaseInfo[]>(raw);
+            if(list==null) throw new InvalidDataException();
+            foreach(var rel in list) {
+                if(rel==null || rel.draft || ParseVersionTag(rel.tag_name)==null) continue;
+                if(CompareTags(current,rel.tag_name)<0 && (newest==null || CompareTags(newest.tag_name,rel.tag_name)<0))
+                    newest=rel;
+            }
+            if(list.Length<pageSize) return newest;
+        }
+    }
+
     async void CheckForUpdates()
     {
         var btn=Btn("CheckUpdates");
@@ -104,18 +125,9 @@ partial class Program
                 client.Timeout=TimeSpan.FromSeconds(10);
                 client.MaxResponseContentBufferSize=524288;
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("Parachuting-Windows");
-                string raw=await client.GetStringAsync("https://api.github.com/repos/pesach/parachuting/releases?per_page=5");
-                if(closing) return;
-                var list=new JavaScriptSerializer().Deserialize<ReleaseInfo[]>(raw);
                 string current=CurrentVersionTag();
-                ReleaseInfo newest=null;
-                if(list!=null) {
-                    foreach(var rel in list) {
-                        if(rel==null || rel.draft || ParseVersionTag(rel.tag_name)==null) continue;
-                        if(CompareTags(current,rel.tag_name)<0 && (newest==null || CompareTags(newest.tag_name,rel.tag_name)<0))
-                            newest=rel;
-                    }
-                }
+                var newest=await FindUpdate(client,current);
+                if(closing) return;
                 if(newest==null) { Status("You are up to date ("+current+")."); return; }
                 string setupUrl=null, sumsUrl=null;
                 if(newest.assets!=null) {
