@@ -15,6 +15,8 @@ partial class Program
     readonly CheckBox askArea = new CheckBox { Content="Ask about this area", FontSize=12 };
     readonly CheckBox narrate = new CheckBox { Content="Speak replies on this PC", Margin=new Thickness(0,5,0,6) };
     SpeechSynthesizer speaking;
+    // The pause belongs to the whole playback sequence, including Repeat.
+    bool pausedHands;
     bool Narrating { get { return speaking!=null; } }
     bool Walkthrough { get { return teach.IsChecked==true; } }
     bool AreaOnly { get { return askArea.IsChecked==true; } }
@@ -36,7 +38,7 @@ partial class Program
         askArea.Checked+=delegate { teach.IsChecked=false; UpdatePreviewTools(); };
         teach.Unchecked+=delegate { UpdatePreviewTools(); };
         askArea.Unchecked+=delegate { UpdatePreviewTools(); };
-        narrate.Unchecked+=delegate { StopNarration(); };
+        narrate.Unchecked+=delegate { StopNarration(true); };
         win.Closing+=delegate { StopNarration(); };
         UpdatePreviewTools();
     }
@@ -51,23 +53,35 @@ partial class Program
                 "See the next step without sending input.";
     }
 
-    void StopNarration()
+    void RestoreHands()
     {
+        bool resume=pausedHands;
+        pausedHands=false;
+        if(resume && !closing && !voice.Listening && !voice.Transcribing && recording==null)
+            Hands.IsChecked=true;
+    }
+
+    void StopNarration(bool resume=false)
+    {
+        // Clear ownership before cancelling. Late callbacks must not restart the mic.
         var reader=speaking;
         speaking=null;
-        if(reader==null) return;
-        try {reader.SpeakAsyncCancelAll();}
-        catch(InvalidOperationException) {}
-        finally {reader.Dispose();}
+        if(!resume) pausedHands=false;
+        if(reader!=null) {
+            try {reader.SpeakAsyncCancelAll();}
+            catch(InvalidOperationException) {}
+            finally {reader.Dispose();}
+        }
+        if(resume) RestoreHands();
     }
 
     void SpeakReply(string words)
     {
         if(closing || narrate.IsChecked!=true || String.IsNullOrWhiteSpace(words)) return;
+        bool previouslyListening=pausedHands || (Hands.IsChecked==true && voice.Listening);
         StopNarration();
-        // Hands-free must not hear its own instructions as new requests.
-        bool resume=Hands.IsChecked==true && voice.Listening;
-        if(resume) Hands.IsChecked=false;
+        pausedHands=previouslyListening;
+        if(pausedHands) Hands.IsChecked=false;
         try {
             var reader=new SpeechSynthesizer();
             speaking=reader;
@@ -76,12 +90,11 @@ partial class Program
                 if(reader!=speaking) return;
                 speaking=null;
                 reader.Dispose();
-                if(!closing && resume && !args.Cancelled && !voice.Listening && recording==null)
-                    Hands.IsChecked=true;
+                RestoreHands();
             }));
             reader.SpeakAsync(words);
         } catch(Exception e) {
-            StopNarration();
+            StopNarration(true);
             Diagnostic("narration",e.GetType().Name);
             Step("Windows narration unavailable. Read the reply on screen.");
         }
@@ -117,6 +130,7 @@ partial class Program
             SpeakReply(instruction);
         };
         repeat.Click+=delegate {present();};
+        bool next=false;
         try {
             Label("Your turn","#E69C0A");
             Btn("Allow").Content="Next";
@@ -124,11 +138,12 @@ partial class Program
             choices.Children.Add(repeat);
             choices.Visibility=Visibility.Visible;
             present();
-            return await pending;
+            next=await pending;
+            return next;
         } finally {
             choices.Children.Remove(repeat);
             choices.Visibility=Visibility.Collapsed;
-            StopNarration();
+            StopNarration(next && !token.IsCancellationRequested);
         }
     }
 
