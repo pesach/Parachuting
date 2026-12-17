@@ -562,6 +562,7 @@ partial class Program
         Plan previous=null;
         string previousFrame=null;
         bool haltQueue=false, matchedLocally=false;
+        int unchangedStreak=0;
         try {
             if(taskMode!="Preview") {
                 receipt.Stage="Input ownership";
@@ -582,6 +583,7 @@ partial class Program
                 haltQueue=true;
                 if(!await ResumeDrive(token,receipt,history,limit)) return false;
                 sharing=false;
+                unchangedStreak=0;
                 plannerRequest=request;
                 haltQueue=false;
                 return true;
@@ -813,18 +815,30 @@ partial class Program
                 if(localAction) {
                     if(point!=null && buttonName!=null) {approvedButton=buttonName;receipt.Outcome="Approved click sent";}
                     else receipt.Outcome="Local action sent";
+                    DiagnosticEvent("local_cmd","local_action",receipt.Turns,receipt.Actions,(long)elapsed.ElapsedMilliseconds);
                     Status(receipt.Summary());return;
                 }
                 history.Add(p+" • "+result);
                 previous=p;
                 previousFrame=jpeg;
-                if(i+1<limit) {
+                if(i+1<limit || unchangedStreak>=1) {
                     receipt.Stage="Checking result";
                     bool changed=await WaitForChange(hwnd,identity,jpeg,p,taskMode,token);
-                    Step(changed?"Window changed. Checking result.":"No visible change. Result unconfirmed.");
                     if(driveGuard!=null && Desktop.DriveInterrupted) {
                         driveGuard.Dispose(); driveGuard=null;
+                        unchangedStreak=0;
+                        Step("Drive interrupted before checking result.");
                         if(!await resume()) return;
+                        continue;
+                    }
+                    unchangedStreak=changed?0:unchangedStreak+1;
+                    Step(changed?"Window changed. Checking result.":"No visible change. Result unconfirmed.");
+                    if(unchangedStreak>=2) {
+                        receipt.Outcome="Result unconfirmed";
+                        haltQueue=true;
+                        DiagnosticEvent("guard_trip","no_progress",receipt.Turns,receipt.Actions,(long)elapsed.ElapsedMilliseconds);
+                        Status("No visible change after consecutive actions. Stopping task.");
+                        return;
                     }
                 }
             }

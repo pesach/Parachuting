@@ -99,4 +99,42 @@ partial class Program
             File.AppendAllText(path,DateTime.UtcNow.ToString("o")+" "+area+" "+category+Environment.NewLine);
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
+
+    static readonly System.Collections.Generic.HashSet<string> AllowedEventKinds = new System.Collections.Generic.HashSet<string> {
+        "task_done","guard_trip","local_cmd","voice_fallback"
+    };
+    static readonly System.Collections.Generic.HashSet<string> AllowedEventOutcomes = new System.Collections.Generic.HashSet<string> {
+        "done","no_progress","window_changed","cancelled","error","blocked","local_action","numbered_shown"
+    };
+
+    static readonly object DiagnosticLock = new object();
+
+    // Allowlisted structured telemetry only: never accept prompts, titles, paths, keys or exception text.
+    static void DiagnosticEvent(string kind,string outcome,int turns,int actions,long durationMs)
+    {
+        if(!AllowedEventKinds.Contains(kind) || !AllowedEventOutcomes.Contains(outcome)) return;
+        int safeTurns=Math.Max(0,Math.Min(1000,turns));
+        int safeActions=Math.Max(0,Math.Min(1000,actions));
+        long safeMs=Math.Max(0,Math.Min(86400000,durationMs));
+        try {
+            string line=new JavaScriptSerializer().Serialize(new {
+                ts=DateTime.UtcNow.ToString("o"),
+                kind=kind,
+                outcome=outcome,
+                turns=safeTurns,
+                actions=safeActions,
+                ms=safeMs
+            })+Environment.NewLine;
+            lock(DiagnosticLock) {
+                var dir=Directory.CreateDirectory(Path.Combine(DataPath,"logs"));
+                var path=Path.Combine(dir.FullName,"events.jsonl");
+                if(File.Exists(path) && new FileInfo(path).Length+line.Length>262144) {
+                    var rotated=path+".1";
+                    if(File.Exists(rotated)) File.Delete(rotated);
+                    File.Move(path,rotated);
+                }
+                File.AppendAllText(path,line);
+            }
+        } catch(IOException) {} catch(UnauthorizedAccessException) {}
+    }
 }
