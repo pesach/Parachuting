@@ -389,18 +389,15 @@ class LiveAgent:
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
             return {"ok": False, "error": "no lines"}
-        done: list[str] = []
+        mode = self.s.mode
         async with self.act_lock:
-            for line in lines[:12]:
-                resolved, err = await self._resolve_line(line.strip())
-                if err:
-                    return {"ok": False, "done": done, "error": err}
-                out = await self.s.live_act([resolved])
-                status = out[-1] if out else "no result"
-                done.append(status)
+            if self.s.mode != mode:
+                return {"ok": False, "error": "mode changed while waiting"}
+            done = await self.s.live_act(lines[:12], resolve=self._resolve_line)
+            if done:
                 self.last_act_t = self.s.clock.now()
-                if "denied" in status or "error" in status or "skipped" in status or "busy" in status:
-                    return {"ok": False, "done": done, "error": status}
+                if any(word in done[-1] for word in ("denied", "error", "skipped", "busy")):
+                    return {"ok": False, "done": done, "error": done[-1]}
         return {"ok": True, "done": done}
 
     async def tool_check(self, question: str = "") -> dict:

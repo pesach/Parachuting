@@ -500,16 +500,34 @@ class Session:
         await self.live_stop()
         await self.stop(False)
 
-    async def live_act(self, lines):
-        """Live tool `act`: the same path as MCP act (safety gate, modes)."""
-        if self.job and not self.job.done():
+    async def live_act(self, lines, *, resolve=None):
+        """Keep the entire Live call in one mode, including target resolution."""
+        if self.stopping or self.job and not self.job.done():
             return ["busy: a delegated task is running (task stop to cancel it)"]
-        self.validate_mode(self.mode)
         if self.live is not None and scripted(self.live.backend.name) and not self.scripted_ok(self.mode):
             return ["denied: " + DryRunOnly.MESSAGE]
-        await self.fresh()
+        return await self._direct_act(lines, resolve)
+
+    async def _direct_act(self, lines, resolve=None):
+        self.idle()
+        mode = self.mode
+        self.validate_mode(mode)
+
+        async def act():
+            await self.fresh()
+            if self.mode != mode:
+                raise ValueError("mode changed during action")
+            return await self.brain().raw(lines, resolve=resolve)
+
+        # Reserve the session before waiting for a frame or a Live target, so
+        # mode changes see busy and Stop can cancel a pending confirmation.
+        self.job = asyncio.create_task(act())
         try:
-            return await self.brain().raw(lines)
+            return await self.job
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            raise ValueError("interrupted")
         finally:
             await self.label("Listening")
 
@@ -591,22 +609,7 @@ class Session:
             case "run_task":
                 return await self.start(**args)
             case "act":
-                self.idle()
-                self.validate_mode(self.mode)
-
-                async def act():
-                    await self.fresh()
-                    return await self.brain().raw(args["lines"])
-
-                self.job = asyncio.create_task(act())
-                try:
-                    return await self.job
-                except asyncio.CancelledError:
-                    if asyncio.current_task().cancelling():
-                        raise
-                    raise ValueError("interrupted")
-                finally:
-                    await self.label("Listening")
+                return await self._direct_act(args["lines"])
             case "decide":
                 answers = await get_decider(self.cfg.decider, self.cfg).decide(
                     [Question(**q) for q in args["questions"]],

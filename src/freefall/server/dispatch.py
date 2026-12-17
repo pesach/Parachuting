@@ -113,6 +113,7 @@ class WireSink(Executor):
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
         self.s = session
+        self.mode = session.mode
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
 
@@ -126,7 +127,9 @@ class WireSink(Executor):
             await s.publish_tasks()
         if s.local:
             return await super().execute(cmd, frame)
-        s.validate_mode(s.mode)
+        if s.mode != self.mode:
+            raise ValueError("mode changed during action")
+        s.validate_mode(self.mode)
         if stale(cmd, frame, s.ring.newest(), s.clock.now()):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
@@ -138,7 +141,7 @@ class WireSink(Executor):
             line=cmd.raw,
             seq=frame.seq,
             frame_seq=frame.seq,
-            mode=s.mode,
+            mode=self.mode,
         )
         if point := target(cmd, frame):
             item["target"] = point
@@ -244,9 +247,25 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines):
+    async def raw(self, lines, *, resolve=None):
         with _acting_session(self.cfg.dry_run):
-            return await self._run_batch(lines)
+            if resolve is None:
+                return await self._run_batch(lines)
+            # Resolve each Live target against the latest frame, without
+            # releasing the input lease between lines of a single tool call.
+            for line in lines:
+                resolved, error = await resolve(line.strip())
+                if error:
+                    return [*self.confirmed, "error: " + error]
+                count = len(self.confirmed)
+                await self._run_batch([resolved])
+                if len(self.confirmed) == count:
+                    return [*self.confirmed, "error: no result"]
+                if self.interrupted.is_set() or self.killswitch.stopped or any(
+                    word in self.confirmed[-1] for word in ("denied", "error", "skipped", "busy")
+                ):
+                    break
+            return self.confirmed
 
     async def _run_batch(self, lines):
         frame = self.ring.newest()
