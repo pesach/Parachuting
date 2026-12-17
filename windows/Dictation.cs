@@ -20,6 +20,8 @@ partial class Program
         public bool ready {get;set;}
         public bool full {get;set;}
         public bool confirm {get;set;}
+        public bool quiet {get;set;}
+        public int? level {get;set;}
         public bool installed {get;set;}
         public int? progress {get;set;}
         public string text {get;set;}
@@ -34,8 +36,16 @@ partial class Program
     Process recording;
     bool heldSpeech, finishingSpeech, downloadingSpeech;
 
+    void ShowInputLevel(int level)
+    {
+        var meter=Get<TextBlock>("InputLevel");
+        meter.Visibility=level<0?Visibility.Collapsed:Visibility.Visible;
+        meter.Text=level<0?"":level==0?"Microphone · No signal":
+            level<20?"Microphone · Quiet":"Microphone · Sound detected";
+    }
     void BindSpeech()
     {
+        voice.InputLevel+=ShowInputLevel;
         var picker=Get<ComboBox>("SpeechEngine");
         picker.ItemsSource=new[]{"Windows · built in","Parakeet v3 · offline","Canary Flash · offline",
             "Whisper Small · offline","Whisper Turbo · offline","OpenAI · cloud","Gemini · cloud","DeepSeek · cloud"};
@@ -48,7 +58,7 @@ partial class Program
             bool cloud=env!=null;
             string title=(string)picker.SelectedItem;
             Btn("Talk").ToolTip="Hold to talk · "+title;
-            Btn("Devices").Visibility=native?Visibility.Collapsed:Visibility.Visible;
+            Btn("Devices").Content=native?"Change microphone in Windows":"Choose a different microphone";
             if(native) Get<StackPanel>("Dictation").Visibility=Visibility.Collapsed;
             Get<StackPanel>("SpeechKey").Visibility=cloud?Visibility.Visible:Visibility.Collapsed;
             var download=Btn("DownloadSpeech");
@@ -66,7 +76,12 @@ partial class Program
         };
         picker.SelectedIndex=0;
         Btn("DownloadSpeech").Click+=delegate {Dictate("install",false);};
-        Btn("Devices").Click+=delegate {Dictate("devices",false);};
+        Btn("Devices").Click+=delegate {
+            if(SpeechSpec!="windows") {Dictate("devices",false);return;}
+            if(voice.Listening) {Status("Stop listening before changing the microphone.");return;}
+            try {Process.Start(new ProcessStartInfo("ms-settings:sound") {UseShellExecute=true});}
+            catch(System.ComponentModel.Win32Exception) {Status("Open Windows Settings → System → Sound and choose an input device.");}
+        };
         Btn("SaveSpeechKey").Click+=delegate {SaveProviderKey(SpeechVendor,box,feedback);};
         Btn("RemoveSpeechKey").Click+=delegate {RemoveProviderKey(SpeechVendor,box,feedback);};
     }
@@ -86,6 +101,7 @@ partial class Program
     {
         if(recording==null || finishingSpeech) return;
         finishingSpeech=true;
+        ShowInputLevel(-1);
         Btn("Record").IsEnabled=false;
         Status(Credentials.EnvName(SpeechVendor)==null?"Transcribing on this PC…":"Finishing recording…");
         try {recording.StandardInput.WriteLine("finish");}
@@ -97,6 +113,7 @@ partial class Program
         recording=null;
         heldSpeech=false;
         if(current==null) return;
+        ShowInputLevel(-1);
         // Closing the pipe lets the installer discard its partial file on the next chunk.
         try {
             if(downloadingSpeech) current.StandardInput.Close();
@@ -153,6 +170,7 @@ partial class Program
                     proc.StandardInput.BaseStream.Write(data,0,data.Length);
                     proc.StandardInput.BaseStream.Flush();
                 }
+                bool quiet=false;
                 while(true) {
                     var read=proc.StandardOutput.ReadLineAsync();
                     if(await Task.WhenAny(read,Task.Delay(180000))!=read) {
@@ -165,6 +183,11 @@ partial class Program
                     var reply=json.Deserialize<AudioReply>(line);
                     if(reply==null) {Status("Speech helper returned an empty response.");break;}
                     if(reply.error!=null) {Status(reply.error);break;}
+                    if(reply.level.HasValue) {
+                        if(!finishingSpeech) ShowInputLevel(reply.level.Value);
+                        continue;
+                    }
+                    if(reply.quiet) {quiet=true;continue;}
                     if(reply.progress.HasValue) {
                         Status("Downloading and checking "+spec+" · "+reply.progress+"%");
                         continue;
@@ -191,7 +214,8 @@ partial class Program
                         FinishSpeech();
                         continue;
                     } else if(reply.confirm) {
-                        var choice=MessageBox.Show(win,"Send this recording to "+spec+" for transcription? Charges may apply.",
+                        var warning=quiet?"Very quiet recording. Choose No to retry or change the microphone in Settings.\n\n":"";
+                        var choice=MessageBox.Show(win,warning+"Send this recording to "+spec+" for transcription? Charges may apply.",
                             "Share audio",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
                         if(recording!=proc || closing) break;
                         if(choice!=MessageBoxResult.Yes) {Status("Recording discarded. No audio sent.");break;}

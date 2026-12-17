@@ -13,6 +13,14 @@ public sealed class Voice : IDisposable
     private readonly Action<string> transcript;
     private readonly Action<string> status;
     private SpeechRecognitionEngine engine;
+
+    /// <summary>Microphone level on the UI thread (0–100), or -1 when listening ends.</summary>
+    public event Action<int> InputLevel;
+    void ReportLevel(int level)
+    {
+        var update=InputLevel;
+        if (update != null) update(level);
+    }
     private bool continuous;
     private bool finishing;
     private bool disposed;
@@ -102,7 +110,7 @@ public sealed class Voice : IDisposable
                     bool fromFile = readingFile;
                     Close();
                     if (!deliver) status(fromFile ? "Could not read the WAV file." : "Listening stopped. Check your microphone and try again.");
-                    else if (words.Length == 0) status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold to try again.");
+                    else if (words.Length == 0) status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold the mic to retry or change the default input in Settings.");
                     else
                     {
                         status("Microphone off");
@@ -117,7 +125,13 @@ public sealed class Voice : IDisposable
                 failure = "Choose a readable PCM WAV file.";
                 source.SetInputToWaveFile(file);
             }
-            else source.SetInputToDefaultAudioDevice();
+            else
+            {
+                source.AudioLevelUpdated += delegate(object sender, AudioLevelUpdatedEventArgs e) {
+                    Post(source, delegate { if (Listening) ReportLevel(e.AudioLevel); });
+                };
+                source.SetInputToDefaultAudioDevice();
+            }
             source.RecognizeAsync(RecognizeMode.Multiple);
         }
         catch (Exception)
@@ -135,6 +149,7 @@ public sealed class Voice : IDisposable
         ui.VerifyAccess();
         if (!Listening || continuous) return;
         finishing = true;
+        ReportLevel(-1);
         try { engine.RecognizeAsyncStop(); }
         catch (Exception)
         {
@@ -158,6 +173,7 @@ public sealed class Voice : IDisposable
     {
         var source = engine;
         engine = null;
+        if (source != null && !readingFile) ReportLevel(-1);
         finishing = false;
         readingFile = false;
         if (source == null) return;
