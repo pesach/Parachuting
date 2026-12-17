@@ -38,6 +38,16 @@ if (!$RuntimeOnly) {
     foreach ($name in 'PresentationCore','PresentationFramework','WindowsBase','WindowsFormsIntegration','UIAutomationClient','UIAutomationProvider','UIAutomationTypes','System.Speech') {
         $refs += '/r:' + (Join-Path $framework ('WPF\' + $name + '.dll'))
     }
+    foreach ($name in 'System.Runtime','System.Runtime.WindowsRuntime','System.Runtime.InteropServices.WindowsRuntime') {
+        $refs += '/r:' + (Join-Path $framework ($name + '.dll'))
+    }
+    # The .NET Framework WinRT projection targets the unified Windows metadata.
+    $sdk = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+    if (!$sdk) { $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10' }
+    $metadata = Get-ChildItem -Path (Join-Path $sdk 'UnionMetadata\10.*\Windows.winmd') -File -ErrorAction SilentlyContinue |
+        Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
+    if (!$metadata) { throw 'Install the Windows 10 or 11 SDK to build the desktop camera controls.' }
+    $refs += '/r:' + $metadata.FullName
     $sources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | Where-Object { $_.Name -notin 'Setup.cs','Uninstall.cs' }).FullName
     & $csc @common @refs /main:Program ('/resource:' + (Join-Path $PSScriptRoot 'Panel.xaml') + ',Panel.xaml') ('/out:' + (Join-Path $app 'Parachuting.exe')) @sources
     if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }

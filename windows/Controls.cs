@@ -194,13 +194,18 @@ public static partial class Desktop
     }
 
     /// Returns only the selected window as base64 JPEG, never the desktop behind it.
-    public static string Capture(long hwnd)
+    public static string Capture(long hwnd) { return CaptureFrame(hwnd,true); }
+
+    // A live view must neither authorize input nor replace a task's reviewed frame.
+    public static string CapturePreview(long hwnd) { return CaptureFrame(hwnd,false); }
+
+    static string CaptureFrame(long hwnd,bool forInput)
     {
         using (new Pixels())
         {
             var h = new IntPtr(hwnd);
             Target t = Lookup(h);
-            lock (Sync) t.Captured = false;
+            if(forInput) lock (Sync) t.Captured = false;
             Rect r = Bounds(h);
             var layout=Displays();
             var fields=PasswordBounds(h,r);
@@ -215,7 +220,7 @@ public static partial class Desktop
                 CheckDisplays(layout);
                 bmp.Save(stream, ImageFormat.Jpeg);
                 Check(h, t, r);
-                lock (Sync)
+                if(forInput) lock (Sync)
                 {
                     t.Frame = r;
                     t.ProtectedFields=fields;
