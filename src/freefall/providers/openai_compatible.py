@@ -6,7 +6,7 @@ from typing import AsyncIterator, Sequence
 
 from ..commands import model_space
 from ._http import sse_json
-from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .base import Frame, IncompleteResponse, Message, ProviderError, StreamTiming, ToolSpec
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -30,6 +30,7 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
 
 
 class OpenAICompatibleProvider:
+    requires_finish = True
     supports_images = True
     supports_audio_in = False
     vendor = "openai-compatible"
@@ -62,31 +63,42 @@ class OpenAICompatibleProvider:
         images: Sequence[Frame] = (),
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
+        timing: StreamTiming | None = None,
     ) -> AsyncIterator[str]:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
-        self.timing = StreamTiming()
+        self.timing = timing = timing or StreamTiming()
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
             payload=self.payload(messages, images, max_tokens),
-            timing=self.timing,
+            timing=timing,
             base_url=self.base_url,
         ):
             if "error" in ev:
                 err = ev["error"]
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {msg[:200]}")
-            for choice in ev.get("choices") or []:
+            choices = ev.get("choices") or []
+            if len(choices) > 1:
+                raise IncompleteResponse()
+            for choice in choices:
+                if choice.get("index", 0) != 0 or timing.complete:
+                    raise IncompleteResponse()
+                reason = choice.get("finish_reason")
+                if reason is not None:
+                    if reason != "stop":
+                        raise IncompleteResponse()
+                    timing.complete = True
                 text = (choice.get("delta") or {}).get("content")
                 if text:
-                    self.timing.mark_token()
+                    timing.mark_token()
                     yield text
             usage = ev.get("usage")
             if usage:
-                self.timing.input_tokens = usage.get("prompt_tokens")
-                self.timing.output_tokens = usage.get("completion_tokens")
-        self.timing.mark_done()
+                timing.input_tokens = usage.get("prompt_tokens")
+                timing.output_tokens = usage.get("completion_tokens")
+        timing.mark_done()
 
 
 def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:

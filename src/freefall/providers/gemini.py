@@ -5,7 +5,7 @@ import re
 from typing import AsyncIterator, Sequence
 
 from ._http import sse_json
-from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .base import Frame, IncompleteResponse, Message, ProviderError, StreamTiming, ToolSpec
 
 
 def default_thinking(model: str) -> dict | None:
@@ -43,7 +43,23 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
     return payload
 
 
+def checked_candidates(event: dict, timing: StreamTiming):
+    candidates = event.get("candidates") or []
+    if len(candidates) > 1 or event.get("promptFeedback", {}).get("blockReason"):
+        raise IncompleteResponse()
+    for candidate in candidates:
+        if timing.complete or candidate.get("index", 0) != 0:
+            raise IncompleteResponse()
+        reason = candidate.get("finishReason")
+        if reason is not None:
+            if reason != "STOP":
+                raise IncompleteResponse()
+            timing.complete = True
+        yield candidate
+
+
 class GeminiProvider:
+    requires_finish = True
     supports_images = True
     supports_audio_in = True  # via inline audio parts; the MVP streams text only
     # Gemini writes points on a 0-1000 grid whatever the prompt asks; the brain
@@ -66,37 +82,38 @@ class GeminiProvider:
         images: Sequence[Frame] = (),
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
+        timing: StreamTiming | None = None,
     ) -> AsyncIterator[str]:
         if not self._key:
             raise ProviderError("no Gemini API key (set GEMINI_API_KEY)")
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
         while True:
-            self.timing = StreamTiming()
+            self.timing = timing = timing or StreamTiming()
             payload = build_payload(messages, images, max_tokens, self.thinking)
             yielded = False
             try:
-                async for ev in sse_json(url, headers=headers, payload=payload, timing=self.timing, base_url=self.base_url):
+                async for ev in sse_json(url, headers=headers, payload=payload, timing=timing, base_url=self.base_url):
                     if "error" in ev:
                         raise ProviderError(f"Gemini error: {ev['error'].get('status', 'unknown')}")
-                    for cand in ev.get("candidates", []):
+                    for cand in checked_candidates(ev, timing):
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
                             if text and not part.get("thought"):
-                                self.timing.mark_token()
+                                timing.mark_token()
                                 yielded = True
                                 yield text
                     usage = ev.get("usageMetadata")
                     if usage:
-                        self.timing.input_tokens = usage.get("promptTokenCount")
-                        self.timing.output_tokens = usage.get("candidatesTokenCount")
+                        timing.input_tokens = usage.get("promptTokenCount")
+                        timing.output_tokens = usage.get("candidatesTokenCount")
             except ProviderError as exc:
                 # Some models reject a thinking setting with HTTP 400; drop it once and retry.
-                if self.thinking and not yielded and "HTTP 400" in str(exc):
+                if self.thinking and not yielded and str(exc).startswith("HTTP 400 "):
                     self.thinking = None
                     continue
                 raise
-            self.timing.mark_done()
+            timing.mark_done()
             return
 
 

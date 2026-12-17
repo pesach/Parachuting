@@ -16,6 +16,7 @@ from .openai_responses import image_part
 
 
 class OpenAIRealtime:
+    requires_finish = True
     supports_images = True
     supports_audio_in = True
 
@@ -32,10 +33,10 @@ class OpenAIRealtime:
         self.base_url = base_url.rstrip("/")
 
     async def stream(
-        self, messages, *, images=(), tools=(), max_tokens=800, audio=None
+        self, messages, *, images=(), tools=(), max_tokens=800, audio=None, timing=None
     ):
         """Supply a finite async iterable of PCM chunks via audio to stream an utterance."""
-        self.timing = StreamTiming()
+        self.timing = timing = timing or StreamTiming()
         key = self.api_key or os.environ["OPENAI_API_KEY"]
         url = (
             self.base_url.replace("https://", "wss://", 1)
@@ -47,7 +48,7 @@ class OpenAIRealtime:
             ssl=ssl.create_default_context(cafile=certifi.where()),
             additional_headers={"Authorization": f"Bearer {key}"},
         ) as ws:
-            self.timing.mark_headers()
+            timing.mark_headers()
 
             async def send(kind, **fields):
                 await ws.send(json.dumps({"type": kind, **fields}))
@@ -107,15 +108,16 @@ class OpenAIRealtime:
             while True:
                 event = json.loads(await asyncio.wait_for(ws.recv(), timeout=60))
                 if event["type"] == "response.output_text.delta":
-                    self.timing.mark_token()
+                    timing.mark_token()
                     yield event["delta"]
                 elif event["type"] == "error":
                     raise ProviderError(f"Realtime error: {event['error'].get('code')}")
                 elif event["type"] == "response.done":
-                    self.timing.mark_done()
+                    timing.mark_done()
                     status = event["response"]["status"]
                     if status != "completed":
                         raise ProviderError(f"Realtime response: {status}")
+                    timing.complete = True
                     return
 
 

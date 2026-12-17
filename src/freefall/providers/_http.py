@@ -7,7 +7,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from .base import ProviderError, StreamTiming
+from .base import IncompleteResponse, ProviderError, StreamTiming
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 USER_AGENT = "freefall/0.1"
@@ -92,9 +92,12 @@ async def sse_json(
                 if data == "[DONE]":
                     break
                 try:
-                    yield json.loads(data)
-                except json.JSONDecodeError:
-                    continue
+                    event = json.loads(data)
+                except json.JSONDecodeError as exc:
+                    raise IncompleteResponse() from exc
+                if not isinstance(event, dict):
+                    raise IncompleteResponse()
+                yield event
 
 
 async def post_json(

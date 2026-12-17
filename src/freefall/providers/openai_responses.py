@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import httpx
 
-from .base import Frame, Message, ProviderError, StreamTiming
+from .base import Frame, IncompleteResponse, Message, ProviderError, StreamTiming
 
 
 def image_part(frame: Frame):
@@ -27,6 +27,7 @@ def inputs(messages, images):
 
 
 class OpenAIResponses:
+    requires_finish = True
     supports_images = True
     supports_audio_in = False
 
@@ -39,9 +40,9 @@ class OpenAIResponses:
         self.base_url = base_url.rstrip("/")
 
     async def stream(
-        self, messages: list[Message], *, images=(), tools=(), max_tokens=800
+        self, messages: list[Message], *, images=(), tools=(), max_tokens=800, timing=None
     ):
-        self.timing = StreamTiming()
+        self.timing = timing = timing or StreamTiming()
         body = {
             "model": self.model,
             "input": inputs(messages, images),
@@ -59,34 +60,40 @@ class OpenAIResponses:
                 headers={"Authorization": f"Bearer {key}"},
                 json=body,
             ) as response:
-                self.timing.mark_headers()
+                timing.mark_headers()
                 response.raise_for_status()
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
-                        self.timing.mark_done()
-                        return
-                    event = json.loads(data)
+                        raise IncompleteResponse()
+                    try:
+                        event = json.loads(data)
+                    except json.JSONDecodeError as exc:
+                        raise IncompleteResponse() from exc
                     kind = event["type"]
                     if kind == "response.output_text.delta":
-                        self.timing.mark_token()
+                        timing.mark_token()
                         yield event["delta"]
+                    elif kind == "response.incomplete":
+                        raise IncompleteResponse()
                     elif kind == "response.completed":
-                        self.timing.mark_done()
+                        if event["response"].get("status", "completed") != "completed":
+                            raise IncompleteResponse()
+                        timing.complete = True
+                        timing.mark_done()
                         usage = event["response"].get("usage") or {}
-                        self.timing.input_tokens = usage.get("input_tokens")
-                        self.timing.output_tokens = usage.get("output_tokens")
+                        timing.input_tokens = usage.get("input_tokens")
+                        timing.output_tokens = usage.get("output_tokens")
                         return
                     elif kind in (
                         "error",
                         "response.failed",
-                        "response.incomplete",
                         "response.refusal.done",
                     ):
                         raise ProviderError(f"OpenAI Responses: {kind}")
-                raise ProviderError("Responses stream ended prematurely")
+                raise IncompleteResponse()
 
 
 def create(model, config):

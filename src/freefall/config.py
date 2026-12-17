@@ -1,7 +1,9 @@
 """Typed configuration from TOML + environment + CLI overrides.
 
 Lookup order (later wins): defaults, ~/.config/freefall/config.toml,
-./freefall.toml, environment (FREEFALL_*), CLI flags.
+./freefall.toml (tuning only), environment (FREEFALL_*), CLI flags.
+Provider routes, model permissions and endpoints require the user config,
+an explicitly supplied --config file, environment or launch options.
 
 API keys are never stored in config. Config only names the environment
 variable that holds each key, so `secret-run exec --use NAME` style injection
@@ -48,6 +50,14 @@ FREEFALL_ENVS = {
     "FREEFALL_POINTER_GUARD_BOX": "pointer_guard_box",
     "FREEFALL_DEXTER_ALLOW_CLEARTEXT": "dexter_allow_cleartext",
 }
+
+# A checkout is not an authority for where screenshots, audio or keys go.
+# Include only tuning options here so future routing settings stay private by default.
+PROJECT_TUNING = frozenset({
+    "max_edge", "fps", "jpeg_quality", "change_threshold", "heartbeat_s", "ring_size",
+    "max_turns", "max_seconds", "max_tokens", "frames_per_turn", "app_response_timeout_s",
+    "partial_every_s", "live_silence_ms",
+})
 
 CONFIG_PATHS = [
     Path.home() / ".config" / "freefall" / "config.toml",
@@ -116,6 +126,11 @@ class Config:
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))
 
+    # Optional server overrides are exact model specs, separate for each role.
+    allowed_providers: list[str] = field(default_factory=list)
+    allowed_deciders: list[str] = field(default_factory=list)
+    allowed_live_providers: list[str] = field(default_factory=list)
+
     # ---- secrets (never stored, read from env at call time) ----
     def api_key(self, vendor: str) -> str | None:
         for name in self.key_envs.get(vendor, []):
@@ -177,7 +192,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
     for p in paths:
         if p.is_file():
             with p.open("rb") as fh:
-                _apply(cfg, tomllib.load(fh))
+                data = tomllib.load(fh)
+            if not path and p == Path("freefall.toml"):
+                data = {k: v for k, v in data.items() if k.replace("-", "_") in PROJECT_TUNING}
+            _apply(cfg, data)
     for f in fields(cfg):
         raw = os.environ.get(f"FREEFALL_{f.name.upper()}")
         if raw is not None and not isinstance(getattr(cfg, f.name), dict):

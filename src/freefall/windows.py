@@ -16,6 +16,7 @@ from .commands import Command, coordinate_space, parse_all
 from .config import Config
 from .providers import Frame, Message, ProviderError, get_provider
 from .providers._http import aclose_all, client
+from .providers.base import IncompleteResponse, checked_stream
 
 
 def windows_key(command):
@@ -197,13 +198,17 @@ async def step(data):
             except (OSError, subprocess.CalledProcessError, ValueError, KeyError, AttributeError):
                 return {"error": "Codex CLI failed. Check codex login status, CLI updates and model access."}
         else:
-            pieces = [s async for s in provider.stream(
-                [Message("system", system), Message("user", user)], images=[frame], max_tokens=256)]
+            messages = [Message("system", system), Message("user", user)]
+            pieces = [s async for s in checked_stream(provider, messages, images=[frame], max_tokens=256)]
             line = "".join(pieces).strip().strip(chr(96)).strip()
     except httpx.TimeoutException:
         return {"error": "Vision request timed out. Try a smaller model or a smaller window."}
     except httpx.ConnectError:
         return {"error": "Cannot connect to the model service. Check that it is running."}
+    except IncompleteResponse:
+        return {"error": "The model did not finish its reply. Try a shorter task or another model."}
+    except httpx.TransportError:
+        return {"error": "The model connection was interrupted. Check the connection and try again."}
     except ProviderError as error:
         # Provider response bodies can echo private request content. Only map known status codes.
         messages = {"401": "Check your provider key.", "403": "Access to this model was denied.",
@@ -211,6 +216,8 @@ async def step(data):
                     "429": "Provider rate limit reached. Wait before retrying."}
         status = re.match(r"HTTP (\d{3}) ", str(error))
         return {"error": messages.get(status[1] if status else "", "Provider rejected this request.")}
+    if not line.strip():
+        return {"error": "The model returned no instructions. Try a shorter task or another model."}
     return plan_command(line, data["mode"], space, frame.width, frame.height, w, h)
 
 
