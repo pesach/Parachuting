@@ -6,7 +6,7 @@ $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires disposable hosted Windows.'
 }
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+
 $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Parachuting'
 $link=Join-Path ([Environment]::GetFolderPath('Programs')) 'Parachuting.lnk'
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Parachuting'
@@ -17,38 +17,97 @@ foreach ($path in $root,$link,$key) {
 }
 if (Get-Process -Name Parachuting -ErrorAction SilentlyContinue) { throw 'Already running.' }
 
-function Invoke-SetupButton($Process,[string]$Label) {
-    $until=[DateTime]::UtcNow.AddMinutes(3)
-    $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Label)
-    while ([DateTime]::UtcNow -lt $until) {
-        Start-Sleep -Milliseconds 300
-        $Process.Refresh()
-        if ($Process.HasExited) { throw ('Exited before '+$Label) }
-        if ($Process.MainWindowHandle -eq [IntPtr]::Zero) { continue }
-        try {
-            $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
-            if (!$dialog) { continue }
-            $button=$dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
-            if (!$button -or !$button.Current.IsEnabled -or $button.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
-            $pattern=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        } catch [System.Windows.Automation.ElementNotAvailableException],[System.Runtime.InteropServices.COMException] {
-            continue
+# Run each package in a separate STA process. The hosted desktop need not expose
+# a UI Automation tree. Drive the actual form on its own message loop.
+$driver=Join-Path $env:RUNNER_TEMP 'ParachutingSetupCheck.exe'
+Add-Type -ReferencedAssemblies System.Windows.Forms -OutputType ConsoleApplication -OutputAssembly $driver -TypeDefinition @"
+using System;
+using System.Reflection;
+using System.Windows.Forms;
+
+public static class SetupCheck {
+    static string next;
+    static Button Find(Control root) {
+        foreach (Control child in root.Controls) {
+            if (!child.Visible || !child.Enabled) continue;
+            var button = child as Button;
+            if (button != null && button.Text == next) return button;
+            var nested = Find(child);
+            if (nested != null) return nested;
         }
-        # Reacquire a transient element, but never replay an uncertain invocation.
-        $pattern.Invoke()
-        return
+        return null;
     }
-    throw ('Dialog timeout waiting for '+$Label)
+
+    static void OnIdle(object sender, EventArgs args) {
+        if (next == null) return;
+        foreach (Form form in Application.OpenForms) {
+            if (form.Text != "Parachuting setup" || !form.Visible) continue;
+            Button button = Find(form);
+            if (button == null) return;
+            Console.WriteLine("Invoking setup button " + next);
+            next = next == "Finish" ? null : "Finish";
+            button.PerformClick();
+            return;
+        }
+    }
+
+    [STAThread]
+    public static int Main(string[] args) {
+        if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted") return 3;
+        next = args[1];
+        var assembly = Assembly.LoadFile(args[0]);
+        Application.Idle += OnIdle;
+        int result = (int)assembly.EntryPoint.Invoke(null, new object[] { new string[0] });
+        return next == null ? result : 4;
+    }
 }
+"@
+
+# The registered helper uses a native OK/Cancel message box. Accept only its
+# exact window and IDOK control, after checking the helper path and digest.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class RemovalDialog {
+    delegate bool Visit(IntPtr window, IntPtr param);
+    [DllImport("user32")] static extern bool EnumWindows(Visit callback, IntPtr param);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int count);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int count);
+    [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
+    public static bool Accept(uint owner) {
+        bool sent = false;
+        EnumWindows(delegate(IntPtr h, IntPtr unused) {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (pid != owner || !IsWindowVisible(h)) return true;
+            var text = new StringBuilder(128);
+            GetClassName(h, text, text.Capacity);
+            if (text.ToString() != "#32770") return true;
+            GetWindowText(h, text, text.Capacity);
+            if (text.ToString() != "Uninstall Parachuting") return true;
+            var ok = GetDlgItem(h, 1);
+            if (ok == IntPtr.Zero || !IsWindowEnabled(ok) || GetDlgItem(h, 2) == IntPtr.Zero) return true;
+            sent = PostMessage(h, 0x111, (IntPtr)1, ok);
+            return !sent;
+        }, IntPtr.Zero);
+        return sent;
+    }
+}
+"@
 
 function Confirm-SetupExit($Process) {
     if (!$Process.WaitForExit(60000) -or $Process.ExitCode -ne 0) { throw 'Package process failed.' }
 }
 
 function Install-PackageVersion($Directory,$Action) {
-    $process=Start-Process -FilePath (Join-Path $Directory 'ParachutingSetup.exe') -PassThru
-    Invoke-SetupButton $process $Action
-    Invoke-SetupButton $process 'Finish'
+    $setup=(Resolve-Path -LiteralPath (Join-Path $Directory 'ParachutingSetup.exe')).Path
+    $process=Start-Process -FilePath $driver -ArgumentList ('"{0}" {1}' -f $setup,$Action) -NoNewWindow -PassThru
+    if (!$process.WaitForExit(180000)) { throw ($Action+' dialog timed out.') }
     Confirm-SetupExit $process
     if ((Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ne $root) { throw 'Registration mismatch.' }
     # The pinned Preview 12 installer recorded AssemblyVersion. Only the upgrade has a release label.
@@ -96,7 +155,11 @@ if ((Get-Item -LiteralPath $process.Path).Directory.FullName -ne $temp -or
     (Get-FileHash -LiteralPath $process.Path).Hash -ne (Get-FileHash -LiteralPath $uninstall).Hash) {
     throw 'Unrecognized uninstall helper.'
 }
-Invoke-SetupButton $process 'OK'
+$until=[DateTime]::UtcNow.AddSeconds(45)
+while (![RemovalDialog]::Accept($process.Id)) {
+    if ($process.HasExited -or [DateTime]::UtcNow -ge $until) { throw 'Uninstaller OK dialog unavailable.' }
+    Start-Sleep -Milliseconds 250
+}
 Confirm-SetupExit $process
 foreach ($path in $exe,$link,$key,$uninstall,(Join-Path $root 'runtime\python.exe')) {
     if (Test-Path -LiteralPath $path) { throw 'Removal left an installed component.' }
