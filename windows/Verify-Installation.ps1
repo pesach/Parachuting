@@ -45,6 +45,10 @@ function Install-PackageVersion($Directory,$Action) {
     Invoke-SetupButton $process 'Finish'
     Confirm-SetupExit $process
     if ((Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ne $root) { throw 'Registration mismatch.' }
+    # The pinned Preview 12 installer recorded AssemblyVersion. Only the upgrade has a release label.
+    if ($Action -eq 'Update' -and (Get-ItemPropertyValue -LiteralPath $key -Name DisplayVersion) -cne (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion) {
+        throw 'Installed Apps version differs from the upgraded executable.'
+    }
     $shell=New-Object -ComObject WScript.Shell
     if ($shell.CreateShortcut($link).TargetPath -ne $exe) { throw 'Wrong shortcut.' }
     if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $Directory 'Parachuting\Parachuting.exe')).Hash) { throw 'Wrong binary.' }
@@ -55,7 +59,9 @@ function Install-PackageVersion($Directory,$Action) {
         Start-Sleep -Milliseconds 500
         $app=Get-Process -Name Parachuting -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
     } until (($app -and $app.MainWindowHandle -ne [IntPtr]::Zero) -or [DateTime]::UtcNow -ge $until)
-    if (!$app -or !$app.CloseMainWindow() -or !$app.WaitForExit(20000)) { throw 'Launch or close failed.' }
+    if (!$app -or $app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Start menu launch failed.' }
+    [void]$app.Handle
+    if (!$app.CloseMainWindow() -or !$app.WaitForExit(20000) -or $app.ExitCode -ne 0) { throw 'Application did not exit cleanly.' }
     Write-Output ($Action+' and Start menu launch passed.')
 }
 
@@ -69,9 +75,21 @@ if ($backup.Count -ne 1 -or (Get-FileHash (Join-Path $backup[0].FullName 'Parach
     throw 'Prior installation missing.'
 }
 Copy-Item -LiteralPath $document -Destination $root
-$remover=Join-Path $env:RUNNER_TEMP 'Remove-Parachuting.exe'
-Copy-Item -LiteralPath $uninstall -Destination $remover
-$process=Start-Process -FilePath $remover -ArgumentList '/remove' -PassThru
+# Exercise the registered launcher. It copies itself outside the installation and exits.
+$registered=Get-ItemPropertyValue -LiteralPath $key -Name UninstallString
+if ($registered -ne ('"{0}"' -f $uninstall)) { throw 'Unexpected uninstall command.' }
+$launcher=Start-Process -FilePath $registered.Trim('"') -PassThru
+Confirm-SetupExit $launcher
+$children=@(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId = '+$launcher.Id) |
+    Where-Object { $_.Name -match '^Parachuting-[0-9a-f]{32}\.exe$' })
+if ($children.Count -ne 1) { throw 'Expected one uninstall helper.' }
+$process=Get-Process -Id $children[0].ProcessId
+[void]$process.Handle
+$temp=(Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName.TrimEnd('\')
+if ((Get-Item -LiteralPath $process.Path).Directory.FullName -ne $temp -or
+    (Get-FileHash -LiteralPath $process.Path).Hash -ne (Get-FileHash -LiteralPath $uninstall).Hash) {
+    throw 'Unrecognized uninstall helper.'
+}
 Invoke-SetupButton $process 'OK'
 Confirm-SetupExit $process
 foreach ($path in $exe,$link,$key,$uninstall,(Join-Path $root 'runtime\python.exe')) {

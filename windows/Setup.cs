@@ -174,7 +174,10 @@ internal static class Setup
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Parachuting"))
             {
                 key.SetValue("DisplayName", "Parachuting");
-                key.SetValue("DisplayVersion", Assembly.GetExecutingAssembly().GetName().Version.ToString());
+                // AssemblyVersion stays fixed across previews. Installed Apps needs the release label.
+                var version = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+                    typeof(Setup).Assembly, typeof(AssemblyInformationalVersionAttribute));
+                key.SetValue("DisplayVersion", version.InformationalVersion);
                 key.SetValue("InstallLocation", target);
                 key.SetValue("DisplayIcon", exe);
                 key.SetValue("NoModify", 1);
