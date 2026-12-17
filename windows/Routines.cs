@@ -68,7 +68,7 @@ partial class Program
 
     bool HistoryReady()
     {
-        if(active==null && !closing && !loadingReview && !Guiding && recording==null &&
+        if(!LiveBusy && active==null && !closing && !loadingReview && !Guiding && recording==null &&
             !voice.Transcribing && !voice.Listening && taskQueue.Count==0) return true;
         Status("Finish the current task or recording first.");
         return false;

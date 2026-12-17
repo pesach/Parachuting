@@ -231,6 +231,18 @@
        </StackPanel>
       </Border>
       <StackPanel Name="Options" Visibility="Collapsed" Margin="0,12,0,0">
+       <Border Name="LiveCard" Background="{DynamicResource Tile}" CornerRadius="11" Padding="11,8" Margin="0,0,0,10">
+        <Expander Name="LiveTools" Header="Live tools and automation" Foreground="{DynamicResource Ink}">
+         <StackPanel Margin="0,8,0,0">
+          <TextBlock Text="These controls reset when you quit. Stop ends all active sessions." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"/>
+          <StackPanel Name="MediaHost"/>
+          <Button Name="AnalyzeStream" Content="Analyze window changes…" Margin="0,6,0,0"/>
+          <TextBlock Name="MediaAnswer" Margin="0,6" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          <StackPanel Name="SpokenHost"/>
+          <StackPanel Name="AutoHost"/>
+         </StackPanel>
+        </Expander>
+       </Border>
        <Button Name="SetupHelp" Content="Setup guide" Background="{DynamicResource Ink}" Foreground="{DynamicResource Surface}" FontWeight="SemiBold" Margin="0,0,0,10"/>
        <TextBlock Text="Provider and vision model" FontWeight="SemiBold" Margin="0,0,0,6"/>
        <DockPanel><ComboBox Name="Provider" Width="132" Margin="0,0,8,0" AutomationProperties.Name="Provider"/><TextBox Name="Model" Style="{StaticResource SettingsField}" AutomationProperties.Name="Vision model" MaxLength="150"/></DockPanel>
@@ -346,7 +358,10 @@
      <StackPanel>
       <DockPanel>
        <Button Name="Stop" DockPanel.Dock="Right" Content="■  Stop" Foreground="{DynamicResource Danger}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Top"/>
-       <ScrollViewer MaxHeight="122" VerticalScrollBarVisibility="Auto"><TextBlock Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite"/></ScrollViewer>
+       <StackPanel>
+        <TextBlock Name="LiveStatus" Foreground="{DynamicResource Danger}" FontWeight="SemiBold" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+        <ScrollViewer MaxHeight="122" VerticalScrollBarVisibility="Auto"><TextBlock Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite"/></ScrollViewer>
+       </StackPanel>
       </DockPanel>
       <TextBlock Name="InputLevel" Visibility="Collapsed" Margin="0,5,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
       <StackPanel Name="Timeline"/>

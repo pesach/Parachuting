@@ -87,7 +87,7 @@ partial class Program
     }
     void StartSpeech()
     {
-        if(recording!=null) return;
+        if(LiveBusy || recording!=null) return;
         StopNarration();
         if(SpeechSpec=="windows") voice.Start(false);
         else Dictate("record",true);
@@ -133,7 +133,7 @@ partial class Program
     }
     async void Dictate(string command,bool hold)
     {
-        if(recording!=null || active!=null || voice.Listening || voice.Transcribing || loadingReview || closing) return;
+        if(LiveBusy || recording!=null || active!=null || voice.Listening || voice.Transcribing || loadingReview || closing) return;
         if(command=="record") StopNarration();
         bool list=command=="devices", install=command=="install";
         var device=Get<ComboBox>("Device");

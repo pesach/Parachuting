@@ -84,7 +84,7 @@ partial class Program
             var btn=Btn("UninstallApp");
             btn.Visibility=Visibility.Visible;
             btn.Click+=delegate {
-                if(active!=null || recording!=null) { Status("Stop active tasks before uninstalling."); return; }
+                if(LiveBusy || active!=null || recording!=null) { Status("Stop active tasks before uninstalling."); return; }
                 try {
                     Process.Start(new ProcessStartInfo(uninstaller) { UseShellExecute=false });
                     win.Close();

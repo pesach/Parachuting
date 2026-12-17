@@ -67,7 +67,7 @@ partial class Program
             shortcutHeld=false; ReleaseSpeech();
         }
         // Poll only Escape during a task. Never collect a keyboard history.
-        if(!Narrating && recording==null && active==null && !voice.Listening && !voice.Transcribing) { escapeDown=false;lastEscape=TimeSpan.Zero;return; }
+        if(!LiveBusy && !Narrating && recording==null && active==null && !voice.Listening && !voice.Transcribing) { escapeDown=false;lastEscape=TimeSpan.Zero;return; }
         bool down=GetAsyncKeyState(27)<0;
         if(down && !escapeDown) {
             var now=TimeSpan.FromTicks((long)(Stopwatch.GetTimestamp()*(10000000.0/Stopwatch.Frequency)));
@@ -105,7 +105,7 @@ partial class Program
         Btn("Settings").Click+=delegate {Options();};
         Btn("ModelLink").Click+=delegate {Options();};
         Btn("Wave").Click+=delegate {
-            if(active!=null || voice.Listening || loadingReview) return;
+            if(LiveBusy || active!=null || voice.Listening || loadingReview) return;
             var dialog=new Microsoft.Win32.OpenFileDialog {Filter="Wave audio (*.wav)|*.wav",CheckFileExists=true};
             if(dialog.ShowDialog(win)==true) voice.TranscribeFile(dialog.FileName);
         };

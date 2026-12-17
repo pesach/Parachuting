@@ -26,6 +26,20 @@ public sealed class Voice : IDisposable
     internal event Action<string> Hypothesis;
     internal event Action RecordingStarted;
     internal event Action Submitted;
+    internal event Action NoFinalSpeech;
+    // Keep free dictation loaded. Exact button phrases give Windows a second
+    // grammar for names it would otherwise hear as unrelated words.
+    internal void HintButtons(string[] names)
+    {
+        ui.VerifyAccess();
+        if(!Listening || names.Length==0 || engine.RecognizerInfo.Culture.TwoLetterISOLanguageName!="en") return;
+        var phrase=new GrammarBuilder {Culture=engine.RecognizerInfo.Culture};
+        phrase.Append(new Choices("click","press"));
+        phrase.Append("the",0,1);
+        phrase.Append(new Choices(names));
+        phrase.Append("button");
+        engine.LoadGrammarAsync(new Grammar(phrase));
+    }
     void Submit(string phrase)
     {
         transcript(phrase);
@@ -45,7 +59,7 @@ public sealed class Voice : IDisposable
     }
 
     public bool Listening { get { return engine != null && !finishing && !readingFile; } }
-    public bool Transcribing { get { return readingFile; } }
+    public bool Transcribing { get { return readingFile || finishing; } }
     private bool readingFile;
 
     // A new engine per recording lets Stop invalidate even queued recognizer callbacks.
@@ -110,6 +124,8 @@ public sealed class Voice : IDisposable
                     {
                         if (words.Length != 0) words.Append(' ');
                         words.Append(phrase);
+                        var update=Hypothesis;
+                        if(Listening && update!=null) update(words.ToString());
                     }
                 });
             };
@@ -121,7 +137,11 @@ public sealed class Voice : IDisposable
                     bool fromFile = readingFile;
                     Close();
                     if (!deliver) status(fromFile ? "Could not read the WAV file." : "Listening stopped. Check your microphone and try again.");
-                    else if (words.Length == 0) status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold the mic to retry or change the default input in Settings.");
+                    else if (words.Length == 0) {
+                        status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold the mic to retry or change the default input in Settings.");
+                        var missing=NoFinalSpeech;
+                        if(!fromFile && missing!=null) missing();
+                    }
                     else
                     {
                         status("Microphone off");

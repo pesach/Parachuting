@@ -148,7 +148,7 @@ partial class Program
 
     void Guide(bool open)
     {
-        if(review || active!=null || recording!=null || voice.Transcribing || voice.Listening) return;
+        if(LiveBusy || review || active!=null || recording!=null || voice.Transcribing || voice.Listening) return;
         Expand(true);
         ClearButtons();
         Get<StackPanel>("Options").Visibility=Visibility.Collapsed;

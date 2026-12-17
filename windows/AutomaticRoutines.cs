@@ -110,6 +110,7 @@ partial class Program
             start.Content="Stop automation";
             buttons.IsEnabled=timing.IsEnabled=limit.IsEnabled=false;
             int clicks=0;
+            Desktop.AutomaticButton action=null;
             string outcome="Automation cancelled.";
             try {
                 using(ClaimInput()) {
@@ -119,7 +120,7 @@ partial class Program
                     if(target.Key!=hwnd || !Desktop.CanBindApp(app) || !SafeReviewText(target.Value) ||
                         target.Value.IndexOfAny(new[]{'\r','\n','\t','\u2028','\u2029'})>=0 || target.Value.Length>180)
                         throw new InvalidOperationException();
-                    var action=new Desktop.AutomaticButton(hwnd,target.Value,label);
+                    action=new Desktop.AutomaticButton(hwnd,target.Value,label);
                     info.Text="Checking the selected window…";
                     bool visible=await Task.Run(()=>action.CheckButton(false,token),token);
                     token.ThrowIfCancellationRequested();
@@ -134,6 +135,7 @@ partial class Program
                         MessageBoxResult.No)!=MessageBoxResult.Yes) return;
                     token.ThrowIfCancellationRequested();
                     session.CancelAfter(TimeSpan.FromMinutes(15));
+                    LiveIndicator("Automatic clicks active");
                     action.Start();
                     bool armed=true;
                     while(clicks<maximum) {
@@ -144,22 +146,24 @@ partial class Program
                         if(!AutomaticReady()) break;
                         bool present=await Task.Run(()=>action.CheckButton(armed,token),token);
                         if(!present && seconds>0) {outcome="Scheduled button unavailable. Stopped.";return;}
-                        if(present && armed) clicks++;
+                        clicks=action.Sent;
                         armed=seconds>0 || !present;
                         if(seconds==0 && clicks<maximum) await Task.Delay(650,token);
                     }
                     outcome=clicks==maximum?"Click limit reached.":"Automation stopped.";
                 }
             } catch(OperationCanceledException) {outcome="Automation stopped or expired.";}
+              catch(Desktop.DispatchedException) {outcome="Stopped after dispatch. Check the target before trying again.";}
               catch(Exception) {outcome="Stopped. Check the window, unique button and other running tasks.";}
             finally {
                 automatic=null;
+                LiveIndicator("");
                 session.Dispose();
                 buttons.IsEnabled=timing.IsEnabled=limit.IsEnabled=true;
                 start.Content="Review automation";
                 if(!closing) {
                     if(!Object.Equals(Target.SelectedValue,hwnd)) populate();
-                    info.Text=outcome+" Completed clicks: "+clicks+".";
+                    info.Text=outcome+" Clicks sent: "+(action==null?0:action.Sent)+".";
                     Status(info.Text);
                 }
             }
@@ -177,6 +181,7 @@ public static partial class Desktop
     internal sealed class AutomaticButton
     {
         readonly Stopwatch elapsed=new Stopwatch();
+        internal int Sent {get;private set;}
         internal void Start() { elapsed.Start(); }
 
         readonly IntPtr h;
@@ -283,10 +288,14 @@ public static partial class Desktop
                 token.ThrowIfCancellationRequested();
                 if(!elapsed.IsRunning || elapsed.Elapsed>=TimeSpan.FromMinutes(15))
                     throw new OperationCanceledException();
-                ((InvokePattern)pattern).Invoke();
+                try { ((InvokePattern)pattern).Invoke(); }
+                catch(Exception) { throw new DispatchedException("Click delivery uncertain."); }
+                // Focus can change after the app has handled the click. Count the
+                // dispatch before checking focus so a stopped run never invites a retry.
+                Sent++;
                 for(int i=0;!focused && i<4;i++) {
                     Thread.Sleep(25);
-                    Require(GetForegroundWindow()!=h,"Window took focus.");
+                    if(GetForegroundWindow()==h) throw new DispatchedException("Window took focus.");
                 }
                 return true;
             }

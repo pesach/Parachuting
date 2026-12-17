@@ -180,7 +180,7 @@ partial class Program
         if(AreaOnly || Walkthrough) return "Paused. Turn off area selection and walkthrough in Preview.";
         if(recording!=null || voice.Transcribing || voice.Listening || Narrating)
             return "Paused while recording, listening or speaking.";
-        if(active!=null || taskQueue.Count!=0) return "Paused until the current tasks finish.";
+        if(LiveBusy || active!=null || taskQueue.Count!=0) return "Paused until the current tasks finish.";
         return null;
     }
 

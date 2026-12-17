@@ -67,6 +67,7 @@ partial class Program
     }
     void Mode(string selected)
     {
+        if(selected!="Background" && AutomaticActive) StopAutomaticRoutines();
         mode=selected;
         foreach(Button b in Get<UniformGridAlias>("Modes").Children) {
             bool on=(string)b.Content==mode;
@@ -94,6 +95,7 @@ partial class Program
     {
         if(loadingReview && !closing) { win.Close(); return; }
         StopNarration();
+        StopLiveTools();
         if(closing) StopWatch("Watch stopped.");
         StopRecording();
         bool hadQueue=taskQueue.Count>0;
@@ -121,6 +123,7 @@ partial class Program
     void Heard(string words)
     {
         if(String.Equals(words.Trim().TrimEnd('.', '!'),"stop",StringComparison.OrdinalIgnoreCase)) { Cancel(); return; }
+        if(LiveBusy) return;
         if(pausedForUser) {
             if(Hands.IsChecked==true && voice.Listening && choicePrompt!=null && String.Equals(words.Trim().TrimEnd('.','!'),"continue",StringComparison.OrdinalIgnoreCase))
                 choicePrompt.TrySetResult("Resume");
@@ -162,6 +165,7 @@ partial class Program
         BindProgress();
         BindReceipts();
         BindScheduler();
+        BindLiveTools();
         Btn("ClearQueue").Click+=delegate { taskQueue.Clear(); RenderQueue(); Status("Queue cleared."); };
         Btn("SetupHelp").Visibility=review?Visibility.Collapsed:Visibility.Visible;
         BindSpeech();
@@ -179,7 +183,7 @@ partial class Program
         talk.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Space&&!e.IsRepeat) StartSpeech();};
         talk.PreviewKeyUp+=(s,e)=>{if(e.Key==Key.Space) ReleaseSpeech();};
         talk.LostKeyboardFocus+=delegate {ReleaseSpeech();};
-        Hands.Checked+=delegate { StopNarration(); voice.Start(true); talk.IsEnabled=!voice.Listening; };
+        Hands.Checked+=delegate { if(LiveBusy) {Hands.IsChecked=false;return;} StopNarration(); voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
         win.PreviewKeyDown+=(s,e)=>{
             if(approval!=null && Btn("Allow").IsKeyboardFocused && (e.Key==Key.Y || e.Key==Key.Enter)) {
@@ -193,7 +197,7 @@ partial class Program
                 return;
             }
             // An idle dropdown handles Escape itself, restoring the previous selection.
-            if(active==null && recording==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
+            if(!LiveBusy && !SpokenBusy && active==null && recording==null && !loadingReview && !voice.Listening && !voice.Transcribing &&
                (providers.IsDropDownOpen || Target.IsDropDownOpen || Get<ComboBox>("Limit").IsDropDownOpen ||
                 Get<ComboBox>("Models").IsDropDownOpen || Get<ComboBox>("ProgressChoices").IsDropDownOpen || Get<ComboBox>("SpeechEngine").IsDropDownOpen || Get<ComboBox>("Device").IsDropDownOpen)) return;
             Cancel();
@@ -247,7 +251,8 @@ partial class Program
         tray.Visible=true;
         win.StateChanged+=delegate {
             if(win.WindowState==WindowState.Minimized) {
-                if(watched!=null && active==null && recording==null && !voice.Listening && !voice.Transcribing) {
+                if(ScreenStreaming || AutomaticActive) { win.Hide(); }
+                else if(watched!=null && active==null && recording==null && !voice.Listening && !voice.Transcribing) {
                     win.Hide(); Notify("Parachuting","Watching progress until "+watchEnd.ToLocalTime().ToString("t"));
                 } else if(active!=null && mode!="Drive") {
                     if(!closing) { win.Hide(); Notify("Parachuting","Working in the background. Click to reopen."); }
@@ -376,9 +381,11 @@ partial class Program
         Status(preview?"Preview only. No input sent.":"Check the action and target. Stop rejects this request.");
         approval=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try {
+            if(!preview && !review) BeginSpokenApproval(token);
             using(token.Register(()=>approval.TrySetResult(false))) return await approval.Task;
         } finally {
             active.CancelAfter(TimeSpan.FromMinutes(4));
+            if(!review) EndSpokenApproval();
             approval=null;
             Get<StackPanel>("Review").Visibility=Visibility.Collapsed;
             Get<StackPanel>("Inputs").Visibility=Visibility.Visible;
@@ -471,7 +478,7 @@ partial class Program
     void Busy(bool value)
     {
         Btn("Settings").IsEnabled=Btn("ModelLink").IsEnabled=!value;
-        bool canQueue=value && !review && localRequest==null && !loadingReview && !(mode=="Preview" && (AreaOnly || Walkthrough));
+        bool canQueue=value && !LiveBusy && !review && localRequest==null && !loadingReview && !(mode=="Preview" && (AreaOnly || Walkthrough));
         Target.IsEnabled=Btn("Refresh").IsEnabled=Get<UniformGridAlias>("Modes").IsEnabled=!value;
         Get<StackPanel>("Options").IsEnabled=!value;
         Request.IsEnabled=!value || canQueue;
@@ -488,6 +495,7 @@ partial class Program
     }
     void Run()
     {
+        if(LiveBusy) { Status("Stop live tools before running a task.");return; }
         if(Guiding || recording!=null || closing || loadingReview || voice.Transcribing) return;
         if(active!=null) {
             if(review || localRequest!=null) return;
@@ -509,7 +517,7 @@ partial class Program
     }
     async void ExecuteTask(long hwnd,string title,string taskMode,string request,string scheduleId,string routineButton=null,string routineApp=null,bool manual=false)
     {
-        if(active!=null || closing) return;
+        if(LiveBusy || active!=null || closing) return;
         StopNarration(true);
         if(mode!=taskMode) Mode(taskMode);
         if(routineButton==null && request!=localRequest && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
@@ -594,13 +602,10 @@ partial class Program
                     token.ThrowIfCancellationRequested();
                 }
                 string controls="";
-                try { if(!localOnly && !area) controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
-                catch(System.Windows.Automation.ElementNotAvailableException) { Desktop.Validate(hwnd); }
-                catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
                 Step("Captured selected window");
                 int[] point=null;
                 if(buttonName!=null && (history.Count==0 || matchedLocally))
-                    point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName,token,routineButton!=null || matchedLocally),token);
+                    point=await ResolveSpokenButton(hwnd,buttonName,token,routineButton!=null || matchedLocally);
                 if(point==null && (routineButton!=null || matchedLocally)) {
                     point=await WaitForButton(hwnd,identity,buttonName,token);
                     if(point!=null) {
@@ -621,6 +626,9 @@ partial class Program
                         receipt.Outcome="Routine button unavailable";
                         Status("A unique matching button is required. Nothing was sent.");return;
                     }
+                    try { if(!localOnly && !area) controls=await Task.Run(()=>Desktop.Inspect(hwnd),token); }
+                    catch(System.Windows.Automation.ElementNotAvailableException) { Desktop.Validate(hwnd); }
+                    catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
                     receipt.Stage="Sharing review";
                     if(!sharing && !area && !review && scheduleId==null && Desktop.CanBindApp(appPath)) {
                         string note="";

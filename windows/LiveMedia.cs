@@ -71,6 +71,7 @@ partial class Program
     void RefreshStreamIndicator()
     {
         if(mediaState==null) return;
+        Btn("AnalyzeStream").Visibility=ScreenStreaming?Visibility.Visible:Visibility.Collapsed;
         mediaStart.Visibility=MediaActive?Visibility.Collapsed:Visibility.Visible;
         mediaControls.Visibility=MediaActive?Visibility.Visible:Visibility.Collapsed;
         if(!MediaActive) {
@@ -78,7 +79,7 @@ partial class Program
             return;
         }
         string label=ScreenStreaming?(SharingStream?"Sharing window with model":"Window live locally"):"Camera live locally";
-        tray.Text="Parachuting • "+label;
+        LiveIndicator(label);
         mediaState.Text=mediaPreview.Source==null?(ScreenStreaming?"Opening selected window…":"Opening camera…"):
             label+(ScreenStreaming?" • Stays on in the tray.":" • Closes when you leave this view.");
     }
@@ -99,7 +100,7 @@ partial class Program
         streamJpeg=null;
         mediaPreview.Source=null;
         mediaQuestion.Clear();
-        tray.Text="Parachuting";
+        LiveIndicator("");
         if(screen) EndStreamAnalysis();
         RefreshStreamIndicator();
         var camera=mediaCamera;
@@ -134,6 +135,7 @@ partial class Program
     async Task StartLiveMedia(bool camera)
     {
         if(MediaActive) return;
+        MediaAnswer.Text="";
         if(MediaBusy()) {mediaState.Text="Finish the current request before starting a live view.";return;}
         if(!camera && Target.SelectedValue==null) {mediaState.Text="Choose a window above first.";return;}
         using(var session=new CancellationTokenSource()) {
@@ -148,7 +150,10 @@ partial class Program
                 UpdateMediaReview();
                 if(camera) {
                     mediaCamera=new CameraPreview();
-                    await mediaCamera.StartAsync(token);
+                    using(var startup=CancellationTokenSource.CreateLinkedTokenSource(token)) {
+                        startup.CancelAfter(TimeSpan.FromSeconds(12));
+                        await mediaCamera.StartAsync(startup.Token);
+                    }
                 }
                 var age=Stopwatch.StartNew();
                 while(session==mediaSession) {

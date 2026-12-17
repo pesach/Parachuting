@@ -104,9 +104,29 @@ For developers, the separate session server accepts these model IDs with `serve 
 - **Keyboard shortcuts** — **Enter** or **Ctrl+Enter** to run (**Shift+Enter** for a new line), **Enter** / **Y** when **Approve once** is focused, **Ctrl+Space** for push-to-talk (toggle in Settings), and **Ctrl+Alt+F9** (or **Esc** twice) to stop immediately.
 - **System tray, queue & notifications** — Minimize **Preview** or **Background** tasks to keep working in the tray with notifications when approval or input is needed (**Drive** stops on minimize for safety). Queue follow-up tasks while busy, view **History** to reuse past requests, set recurring **Preview-only** scheduled checks, and use **⚙ → Check for updates** for SHA-256-verified upgrades.
 
-## Preview 13 in development
+## Preview 14 in development
 
-The download above is still Preview 12. These changes are available in the source build.
+The public download above is Preview 12. Build from source for the new controls.
+
+### Live tools and automation
+
+Open **Settings → Live tools and automation**. Everything starts off. Use the panel or tray **Stop** command, press Esc twice, or use the shortcut shown by the Stop button. Closing the app ends these sessions.
+
+| Goal | How to use it |
+| --- | --- |
+| Watch a window | Select the window and choose **Stream window**. The local preview samples about twice a second and stays active in the tray. Changing targets stops it. |
+| Follow changes with a model | Choose **Analyze window changes** and check the destination. After confirmation, the app can send a changed frame up to once every 10 seconds for 15 minutes, even when minimized. This can incur charges and include anything that appears later. Replies are read-only. |
+| Use the camera | Choose **Start camera**. Leaving the view closes the camera. For either source, enter a question and choose **Review snapshot** to freeze one frame. Check the image and destination before **Send once**. |
+| Get an early button match | Choose Windows speech and enable **Find buttons while I speak**. Say “Click the Refresh button.” The app reads accessible button names and checks partial speech locally. It rechecks the target when you finish. Partial words never trigger clicks or model requests. |
+| Approve by voice | Enable **Approve actions by voice** for Background or Drive. Review the exact step and speak the displayed phrase within 20 seconds. Requires Windows English speech and the default mic. The phrase works once. Losing focus ends the voice prompt. Hands-free listening switches off. |
+| Click when a button appears | In **Background**, choose a supported button, **On appearance**, and a click limit. Choose **Review automation**. A visible match can fire immediately. It must disappear and return to fire again. |
+| Run unattended | In the same controls, choose a 10-second, 1-minute or 5-minute interval. The first click waits one interval. One approval covers up to 1, 3 or 10 clicks in one trusted window for at most 15 minutes. The app must remain running and the desktop unlocked. |
+
+**Voice approval does not identify the speaker.** Anyone or anything audible to the mic that can repeat the displayed phrase could approve a sensitive action. Leave this off in shared spaces. External review requests still require manual approval.
+
+Automatic clicks use Windows accessibility in a single window. Supported labels include Refresh, Reload, Zoom in/out, Next page, Previous page, Play, Pause, Zero and 0. Verify the actual control in a trusted app first. A label cannot guarantee the outcome. Changes to window identity, position or title, ambiguous buttons, and protected forms can stop a run. Stop cannot undo a click already dispatched.
+
+### Preview 13 improvements
 
 - **Take over Drive.** Physical mouse or keyboard activity outside the panel during planning or input interrupts Drive. Choose **Resume** or say “continue” with hands-free listening already on. Parachuting checks a fresh view and asks again before sharing with a cloud model or acting. Interrupted proposals count toward the turn limit. At the limit, Drive stops and clears the queue. If input may have been partially sent, check the target and start a new request. **Stop** clears queued work.
 - **Give slow apps time.** Saved routines briefly wait for a missing button. Ambiguous matches stop the routine. For multi-step tasks, Parachuting checks for a visible change and blocks a repeated identical action on an apparently unchanged window. A visual change alone cannot confirm success.
@@ -168,8 +188,8 @@ Simple requests like *"Click the Seven button"* can match locally via Windows ac
 
 ## Safety & boundaries
 
-- **Single-window scope** — Only the window you select is captured, never the rest of your desktop. Still, avoid selecting windows with passwords, terminals, or sensitive data.
-- **Human in the loop** — Every live action requires approval, and the app asks before sharing captures with cloud providers. Stop cancels pending work (it cannot undo input already sent).
+- **Single-window scope** — Screen capture covers the window you select. The camera is a separate opt-in source. Still, avoid selecting windows with passwords, terminals, or sensitive data.
+- **Human in the loop** — Interactive actions require individual approval. Optional automatic clicks use a bounded session approval. The app asks before sharing captures with cloud providers. Stop cancels pending work (it cannot undo input already sent).
 - **What's supported** — **Background** supports buttons, checkboxes, tabs, lists, expand/collapse, scrolling, and replacing text fields. **Drive** adds right-click, double-click, hover, straight drags, Unicode typing, and common navigation shortcuts (`Ctrl+A`, `Shift+Tab`, arrows).
 - **Preview status** — Continuous realtime audio/video and the full upstream macOS feature set are not yet ported. See [WINDOWS-PARITY.md](WINDOWS-PARITY.md) for details.
 
@@ -199,7 +219,7 @@ This exposes one tool, `parachuting_run_task`, which opens Parachuting with the 
 
 ## Build from source
 
-Requires Windows x64, Python 3.13, and .NET Framework 4.8:
+Requires Windows x64, Python 3.13, .NET Framework 4.8 and the Windows 10 or 11 SDK for camera support.
 
 ```powershell
 py -3.13 -m venv .venv

@@ -21,7 +21,7 @@ partial class Program
     Func<bool> spokenBlocked;
     SpeechRecognitionEngine challengeEngine;
     readonly DispatcherTimer challengeTimeout=new DispatcherTimer {Interval=TimeSpan.FromSeconds(20)};
-    readonly DispatcherTimer draftTimeout=new DispatcherTimer {Interval=TimeSpan.FromSeconds(8)};
+    readonly DispatcherTimer draftTimeout=new DispatcherTimer {Interval=TimeSpan.FromSeconds(18)};
     bool preparing;
     bool SpokenBusy {get {return preparing || challengeEngine!=null;}}
 
@@ -43,8 +43,13 @@ partial class Program
             "For this session, Drive and Background can use the default mic for 20 seconds per step. Anyone who reads the code aloud can approve. Requires English Windows speech and turns off hands-free.");
         var panel=Get<StackPanel>("Review");
         panel.Children.Insert(panel.Children.IndexOf(Btn("Allow")),spokenPrompt);
-        voice.RecordingStarted+=DiscardDraft;
+        voice.RecordingStarted+=delegate { DiscardDraft(); PrepareButton(null); };
         voice.Hypothesis+=PrepareButton;
+        voice.NoFinalSpeech+=delegate {
+            if(draft!=null && draft.Matched)
+                Status("Found a button while you spoke, but Windows did not confirm the full request. Nothing was sent. Please try again or type it.");
+            DiscardDraft();
+        };
         voice.Submitted+=delegate {
             // Heard starts a task synchronously. Never transfer a draft to
             // another request, including a queued task or a later typed one.
@@ -88,8 +93,11 @@ partial class Program
            prepareButtons.IsChecked!=true || spokenBlocked() || Target.SelectedValue==null ||
            (mode=="Preview" && AreaOnly)) return;
         if(draft!=null && draft.Owner!=null) DiscardDraft();
-        var match=Regex.Match(phrase.Trim(),@"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)(?:\s+(?i:button))?[.!]?\z");
-        if(!match.Success) {DiscardDraft();return;}
+        var match=Regex.Match((phrase??"").Trim(),@"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)(?:\s+(?i:button))?[.!]?\z");
+        if(phrase!=null && !match.Success) {
+            if(draft!=null) {draft.Name="";draft.Matched=false;}
+            return;
+        }
         var name=match.Groups[1].Value.Trim().Trim('"');
         if(draft==null) {
             if(preparing) return;
@@ -102,6 +110,12 @@ partial class Program
                 string labels=await Task.Run(()=>Desktop.Inspect(current.Window,true));
                 if(draft!=current || closing || spokenBlocked()) return;
                 current.Buttons=labels.Split('\n');
+                if(phrase==null && voice.Listening) {
+                    var names=current.Buttons.Select(row=>Regex.Match(row,@"\(\d+,\d+\) ([a-zA-Z0-9][a-zA-Z0-9 ]{0,49})$"))
+                        .Where(m=>m.Success).Select(m=>m.Groups[1].Value.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToArray();
+                    voice.HintButtons(names);
+                }
             } catch(Exception) {
                 // This optional read may race a closing or excluded window.
                 // A final request always uses the ordinary validation path.
@@ -109,7 +123,7 @@ partial class Program
                 return;
             } finally {preparing=false;}
         } else draft.Name=name;
-        if(draft.Buttons==null) return;
+        if(draft.Buttons==null || draft.Name.Length==0) return;
         draft.Matched=false;
         foreach(var row in draft.Buttons) {
             var item=Regex.Match(row,@"\((\d+),(\d+)\) (.+)$");
