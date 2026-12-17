@@ -1,8 +1,8 @@
 """The planner loop.
 
-Per turn: take the newest frame, build context, stream the model, parse each
-complete line and push it onto a dispatch queue while the model keeps
-writing. A single dispatcher task runs safety -> executor in order. After the
+Per turn: take the newest frame, build context, validate the model reply, parse each
+complete line and push it onto a dispatch queue in order. A single dispatcher
+task runs safety checks before executing each command. After the
 stream ends, wait for the screen to react, then start the next turn with the
 newest frame, held modifiers and confirmed commands.
 """
@@ -22,7 +22,7 @@ from ..clock import ActionTiming, SessionClock
 from ..commands import MUTATING, NORM1000, Command, LineParser, Rejected, coordinate_space, parse_line
 from ..decide import base as dq
 from ..decide.base import Decider
-from ..providers.base import Message, Provider
+from ..providers.base import Message, Provider, checked_stream
 from ..safety.gate import SafetyGate, Verdict
 from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
@@ -470,7 +470,7 @@ class Brain:
         replan_task = None
         if self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
-        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
+        stream = checked_stream(self.provider, messages, images=images, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None
         stopped = False
         text_parts: list[str] = []

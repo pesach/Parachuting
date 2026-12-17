@@ -571,6 +571,7 @@ class GeminiLiveSession:
             interaction_status = server_content.get("interactionStatus") or server_content.get("interaction_status")
             if turn_complete and interaction_status != "IN_PROGRESS":
                 if timing is not None:
+                    timing.complete = True
                     timing.mark_done()
                 return
 
@@ -578,6 +579,7 @@ class GeminiLiveSession:
 class GeminiLiveProvider:
     """`Provider` adapter for the Gemini Live API (WebSocket)."""
 
+    requires_finish = True
     supports_images = True
     supports_audio_in = True
     coordinate_space = "norm1000"  # Gemini models point on a 0-1000 grid
@@ -647,6 +649,7 @@ class GeminiLiveProvider:
         images: Sequence[Frame] = (),
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
+        timing: StreamTiming | None = None,
         audio: AsyncIterator[bytes] | None = None,
         frames: AsyncIterator[Frame] | None = None,
         pace_images: bool = False,
@@ -657,7 +660,7 @@ class GeminiLiveProvider:
         if not self._key:
             raise ProviderError("no Gemini API key (set GEMINI_API_KEY)")
 
-        self.timing = StreamTiming()
+        self.timing = timing = timing or StreamTiming()
         system_instruction = "\n\n".join(m.content for m in messages if m.role == "system" and m.content)
         non_system = [m for m in messages if m.role != "system"]
 
@@ -669,7 +672,7 @@ class GeminiLiveProvider:
         self._active_session = session
         frame_task: asyncio.Task[None] | None = None
         try:
-            await session.connect(timing=self.timing)
+            await session.connect(timing=timing)
 
             # Send static batch of frames (respecting <= 1 fps cap).
             for frame in images:
@@ -701,7 +704,7 @@ class GeminiLiveProvider:
             else:
                 await session.send_text("Describe what is on screen and suggest the next step.")
 
-            async for delta in session.receive_turn(timing=self.timing):
+            async for delta in session.receive_turn(timing=timing):
                 yield delta
         finally:
             if frame_task is not None:

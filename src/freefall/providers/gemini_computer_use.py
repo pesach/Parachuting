@@ -17,6 +17,7 @@ from ..act.keys import normalize_key
 from ..commands import MAX_TYPE_CHARS, MAX_WAIT_MS
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .gemini import checked_candidates
 
 DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -403,6 +404,7 @@ def build_payload(
 class GeminiComputerUseProvider:
     """Provider that drives a Gemini Computer Use model and emits command lines."""
 
+    requires_finish = True
     supports_images = True
     supports_audio_in = False
     coordinate_space = "pixels"  # denormalizes the 0-999 grid itself before emitting lines
@@ -441,11 +443,12 @@ class GeminiComputerUseProvider:
         images: Sequence[Frame] = (),
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
+        timing: StreamTiming | None = None,
     ) -> AsyncIterator[str]:
         if not self._key:
             raise ProviderError("no Gemini API key (set GEMINI_API_KEY)")
 
-        self.timing = StreamTiming()
+        self.timing = timing = timing or StreamTiming()
         width = images[-1].width if images else self.default_width
         height = images[-1].height if images else self.default_height
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse"
@@ -472,7 +475,7 @@ class GeminiComputerUseProvider:
                 return None
             return format_say(combined) + "\n"
 
-        async for event in sse_json(url, headers=headers, payload=payload, timing=self.timing, base_url=self.base_url):
+        async for event in sse_json(url, headers=headers, payload=payload, timing=timing, base_url=self.base_url):
             if "error" in event:
                 status = event["error"].get("status") or event["error"].get("code") or "unknown"
                 raise ProviderError(f"Gemini Computer Use error: {status}")
@@ -480,11 +483,11 @@ class GeminiComputerUseProvider:
             usage = event.get("usageMetadata")
             if isinstance(usage, Mapping):
                 if usage.get("promptTokenCount") is not None:
-                    self.timing.input_tokens = usage.get("promptTokenCount")
+                    timing.input_tokens = usage.get("promptTokenCount")
                 if usage.get("candidatesTokenCount") is not None:
-                    self.timing.output_tokens = usage.get("candidatesTokenCount")
+                    timing.output_tokens = usage.get("candidatesTokenCount")
 
-            for cand in event.get("candidates", ()):
+            for cand in checked_candidates(event, timing):
                 parts = cand.get("content", {}).get("parts", ())
                 for part in parts:
                     if part.get("thought"):
@@ -493,7 +496,7 @@ class GeminiComputerUseProvider:
                     if isinstance(fc, Mapping):
                         pending = flush_text_buffer()
                         if pending is not None:
-                            self.timing.mark_token()
+                            timing.mark_token()
                             yield pending
                         lines = action_to_lines(
                             str(fc.get("name", "")),
@@ -503,7 +506,7 @@ class GeminiComputerUseProvider:
                             require_confirmation_blocks=self.require_confirmation_blocks,
                         )
                         for line in lines:
-                            self.timing.mark_token()
+                            timing.mark_token()
                             yield line + "\n"
                         continue
                     text = part.get("text")
@@ -512,14 +515,14 @@ class GeminiComputerUseProvider:
                         if "\n" in text:
                             pending = flush_text_buffer()
                             if pending is not None:
-                                self.timing.mark_token()
+                                timing.mark_token()
                                 yield pending
 
         pending = flush_text_buffer()
         if pending is not None:
-            self.timing.mark_token()
+            timing.mark_token()
             yield pending
-        self.timing.mark_done()
+        timing.mark_done()
 
 
 def create(model: str, config: Any) -> GeminiComputerUseProvider:

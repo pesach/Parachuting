@@ -3,7 +3,7 @@
 import json
 from time import perf_counter
 
-from ..providers.base import Message, Provider
+from ..providers.base import Message, Provider, checked_stream
 from .base import Answer, Question
 
 
@@ -106,8 +106,8 @@ class StructuredDecider:
         messages = [Message("system", _PROMPT), Message("user", json.dumps(payload))]
         chunks = [
             chunk
-            async for chunk in self.provider.stream(
-                messages, images=images, max_tokens=max(800, 128 * len(questions))
+            async for chunk in checked_stream(
+                self.provider, messages, images=images, max_tokens=max(800, 128 * len(questions))
             )
         ]
         raw = "".join(chunks).strip()

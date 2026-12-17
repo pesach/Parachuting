@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
 from ..commands import POINTER, Command, parse_line
-from ..providers.base import Message
+from ..providers.base import Message, checked_stream
 from ..types import Frame
 
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
@@ -162,7 +162,7 @@ class ProviderGrounder:
         msgs = [Message("system", "You are a GUI grounding model. Output one command line only."), Message("user", prompt)]
         text = ""
         self.calls += 1
-        async for chunk in self.provider.stream(msgs, images=[frame], max_tokens=60):
+        async for chunk in checked_stream(self.provider, msgs, images=[frame], max_tokens=60):
             text += chunk
         t = getattr(self.provider, "timing", None)
         self.input_tokens += getattr(t, "input_tokens", 0) or 0

@@ -332,9 +332,22 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
+    def _check_route(self, role, requested):
+        """Only the server owner may expand the set of destinations a caller can use."""
+        if requested is None:
+            return
+        allowed = getattr(self.cfg, f"allowed_{role}s")
+        if not isinstance(requested, str) or not requested.strip() or (
+            requested != getattr(self.cfg, role)
+            and not (isinstance(allowed, list) and requested in allowed)
+        ):
+            raise ValueError(f"Unapproved {role}. Use the configured default or ask the server owner to allow it.")
+
     def brain(self, provider=None, decider=None, planning=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`)."""
         cfg = self.cfg
+        self._check_route("provider", provider)
+        self._check_route("decider", decider)
         decision = get_decider(decider or cfg.decider, cfg)
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
         sink.held.keys = list(self.state.get("held", []))
@@ -374,6 +387,8 @@ class Session:
         self.validate_mode(mode or self.mode)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
+        if provider is not None and not isinstance(provider, str):
+            raise ValueError("Invalid provider")
         if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
             raise DryRunOnly()
         previous = self.mode
@@ -427,6 +442,7 @@ class Session:
         if self.live is not None or self.guard_tripped():
             return
         cfg = self.cfg
+        self._check_route("live_provider", provider)
         backend = make_backend(provider or cfg.live_provider, cfg, silence_ms=cfg.live_silence_ms)
         grounder = None
         if cfg.grounder:
@@ -528,6 +544,9 @@ class Session:
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+            # Refuse untrusted routes before even starting local screen capture.
+            self._check_route("provider", args.get("provider"))
+            self._check_route("decider", args.get("decider"))
         if (
             self.local
             and op in ("observe", "run_task", "act", "decide")

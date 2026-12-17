@@ -1,7 +1,7 @@
 """Provider contract shared by every model adapter.
 
-A provider streams plain text. The brain parses complete command lines out of
-that text while the model is still writing, so adapters must yield text
+A provider streams plain text. The planner releases network commands only
+after a successful terminal event. Adapters still yield incremental text
 deltas as soon as they arrive and never buffer the whole reply.
 
 Adapter conventions (all providers, including the OpenAI ones):
@@ -13,6 +13,8 @@ Adapter conventions (all providers, including the OpenAI ones):
   the brain can split transport time from inference time. Optional: the brain
   falls back to first-token time if it is missing.
 - Use httpx directly. No vendor SDKs.
+- Network planners set requires_finish, accept a per-call timing
+  keyword and set timing.complete only on a successful terminal event.
 - Never log or raise with the API key in the message.
 """
 from __future__ import annotations
@@ -30,11 +32,20 @@ __all__ = [
     "Provider",
     "StreamTiming",
     "ProviderError",
+    "IncompleteResponse",
+    "checked_stream",
 ]
 
 
 class ProviderError(RuntimeError):
     """Raised for HTTP or protocol errors. Message must not contain secrets."""
+
+
+class IncompleteResponse(ProviderError):
+    """The reply cannot safely be interpreted as executable instructions."""
+
+    def __init__(self):
+        super().__init__("Incomplete model reply. Try a shorter task or a model with a larger output limit.")
 
 
 @dataclass
@@ -47,6 +58,8 @@ class StreamTiming:
     done_at: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # EOF, usage counts and elapsed time cannot establish a complete proposal.
+    complete: bool = False
 
     def mark_headers(self) -> None:
         if self.headers_at is None:
@@ -76,3 +89,20 @@ class Provider(Protocol):
     ) -> AsyncIterator[str]:
         """Yield text deltas. Implemented as `async def ... yield`."""
         ...
+
+
+async def checked_stream(provider: Provider, messages: list[Message], **options) -> AsyncIterator[str]:
+    """Hold action proposals until the adapter confirms the entire turn succeeded."""
+    if not getattr(provider, "requires_finish", False):
+        async for chunk in provider.stream(messages, **options):
+            yield chunk
+        return
+    # A shared decider can have concurrent requests. Never use another turn's
+    # terminal event (or the adapter's mutable last-request diagnostics).
+    timing = StreamTiming()
+    options["timing"] = timing
+    chunks = [chunk async for chunk in provider.stream(messages, **options)]
+    reply = "".join(chunks)
+    if not timing.complete or not reply.strip():
+        raise IncompleteResponse()
+    yield reply
