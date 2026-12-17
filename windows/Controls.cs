@@ -54,6 +54,8 @@ public static partial class Desktop
         public int Pid, Thread;
         public long Started;
         public Rect Frame;
+        public Dictionary<IntPtr,Rect> Layout;
+        public List<Rectangle> ProtectedFields;
         public bool Captured;
         public long Stamp;
     }
@@ -200,16 +202,24 @@ public static partial class Desktop
             Target t = Lookup(h);
             lock (Sync) t.Captured = false;
             Rect r = Bounds(h);
+            var layout=Displays();
+            var fields=PasswordBounds(h,r);
             using (var bmp = new Bitmap(r.Right-r.Left, r.Bottom-r.Top, PixelFormat.Format24bppRgb))
             using (var stream = new MemoryStream())
             {
                 Require(Print(h,bmp,2) || Print(h,bmp,0),
                     "Window capture was refused or returned a black frame. Try a different window.");
+                // Mask both positions if a protected field moved during paint.
+                fields.AddRange(PasswordBounds(h,r));
+                MaskPasswords(bmp,r,fields);
+                CheckDisplays(layout);
                 bmp.Save(stream, ImageFormat.Jpeg);
                 Check(h, t, r);
                 lock (Sync)
                 {
                     t.Frame = r;
+                    t.ProtectedFields=fields;
+                    t.Layout=layout;
                     t.Stamp = Stopwatch.GetTimestamp();
                     t.Captured = true;
                 }
@@ -272,6 +282,7 @@ public static partial class Desktop
             r = t.Frame;
         }
         Check(h,t,r);
+        CheckDisplays(t.Layout);
         return r;
     }
 
@@ -412,7 +423,8 @@ public static partial class Desktop
                 if(truncated) break;
             }
             Check(h,target,r);
-            return truncated ? null : found;
+            Require(!truncated,"Cannot verify a unique button in this window. Choose a smaller view.");
+            return found;
         }
     }
 
@@ -616,8 +628,18 @@ public static partial class Desktop
             Require(GetAsyncKeyState(vk)>=0, "Release modifiers, approval keys and mouse buttons before Drive.");
         Require(GetForegroundWindow()==h, "The selected window lost focus.");
         token.ThrowIfCancellationRequested();
+        CheckDisplays(t.Layout);
+        CheckDrive();
         uint accepted=SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)));
         Require(accepted>0,"Windows rejected the input. Check the target.");
+        if(accepted!=events.Length && events[0].Type==0 && (events[0].Data.Mouse.Flags & 2)!=0 &&
+           (events[(int)accepted-1].Data.Mouse.Flags & 4)==0)
+        {
+            // A partially accepted drag may leave the button down. Release
+            // without moving to a destination that may now be stale.
+            if(SendInput(1,new[]{Pointer(4,0,0,0)},Marshal.SizeOf(typeof(Input)))!=1)
+                throw new DispatchedException("Windows could not release the mouse. Release the left button manually.");
+        }
         if(accepted!=events.Length)
             throw new DispatchedException("Windows accepted partial input. Check the target before continuing.");
     }
@@ -657,6 +679,7 @@ public static partial class Desktop
         catch (DispatchedException) {throw;}
         catch (Exception) {
             if(sent==0) throw;
+            if(DriveInterrupted) throw new TakeoverException(true);
             throw new DispatchedException("Typing stopped after partial input. Check the field before continuing.");
         }
     }
@@ -680,7 +703,7 @@ public static partial class Desktop
 
     // Preflight every point on the approved straight line. Send the drag in one
     // batch so a cancellation cannot leave the button down between events.
-    static Input[] Drag(IntPtr h, Point start, Point end, System.Threading.CancellationToken token)
+    static Input[] Drag(IntPtr h, Point start, Point end, System.Threading.CancellationToken token, List<Rectangle> fields)
     {
         int dx=end.X-start.X, dy=end.Y-start.Y;
         int steps=Math.Max(Math.Abs(dx),Math.Abs(dy));
@@ -691,6 +714,7 @@ public static partial class Desktop
         {
             token.ThrowIfCancellationRequested();
             var point=new Point(start.X+(int)Math.Round(dx*(double)i/steps),start.Y+(int)Math.Round(dy*(double)i/steps));
+            RequirePublicPoint(fields,point);
             events[i]=Move(h,point);
         }
         events[steps+1]=Pointer(4,0,0,0);
@@ -732,7 +756,11 @@ public static partial class Desktop
             if (pointer || mode=="Background")
                 Require(x>=0 && y>=0 && x<r.Right-r.Left && y<r.Bottom-r.Top && InVisibleFrame(h,p),
                     "Point outside visible window.");
+            var fields=new List<Rectangle>(t.ProtectedFields);
             if (mode=="Background") {
+                fields.AddRange(PasswordBounds(h,r));
+                RequirePublicPoint(fields,p);
+                Check(h,t,r);
                 bool hadFocus=GetForegroundWindow()==h;
                 var result=Background(h,t,r,op,p,text,amount,token,hadFocus);
                 if(!hadFocus) {
@@ -747,6 +775,7 @@ public static partial class Desktop
             }
 
             token.ThrowIfCancellationRequested();
+            CheckDrive();
             if (GetForegroundWindow()!=h)
             {
                 Require(SetForegroundWindow(h), "Bring the selected window to the front.");
@@ -760,11 +789,15 @@ public static partial class Desktop
             }
             if (pointer)
             {
+                fields.AddRange(PasswordBounds(h,r));
+                RequirePublicPoint(fields,p);
                 Send(h,t,r,token,new [] {Move(h,p)});
                 CheckPointer(h,p);
                 if (op=="move") return "Moved pointer to selected window.";
                 Input[] events;
-                if (op=="drag") events=Drag(h,p,new Point(r.Left+endX,r.Top+endY),token);
+                fields.AddRange(PasswordBounds(h,r));
+                RequirePublicPoint(fields,p);
+                if (op=="drag") events=Drag(h,p,new Point(r.Left+endX,r.Top+endY),token,fields);
                 else if (scrolling) events=new [] {Pointer(op=="hscroll" ? 0x1000 : 0x0800,0,0,amount*120)};
                 else if (op=="right") events=new [] {Pointer(8,0,0,0),Pointer(16,0,0,0)};
                 else if (op=="double") events=new [] {Pointer(2,0,0,0),Pointer(4,0,0,0),Pointer(2,0,0,0),Pointer(4,0,0,0)};
