@@ -120,9 +120,9 @@ partial class Program
     }
     void Heard(string words)
     {
-        if(String.Equals(words.TrimEnd('.', '!'),"stop",StringComparison.OrdinalIgnoreCase)) { Cancel(); return; }
+        if(String.Equals(words.Trim().TrimEnd('.', '!'),"stop",StringComparison.OrdinalIgnoreCase)) { Cancel(); return; }
         if(pausedForUser) {
-            if(choicePrompt!=null && String.Equals(words.Trim().TrimEnd('.','!'),"continue",StringComparison.OrdinalIgnoreCase))
+            if(Hands.IsChecked==true && voice.Listening && choicePrompt!=null && String.Equals(words.Trim().TrimEnd('.','!'),"continue",StringComparison.OrdinalIgnoreCase))
                 choicePrompt.TrySetResult("Resume");
             return;
         }
@@ -568,6 +568,16 @@ partial class Program
             }
             object identity=Desktop.Identity(hwnd);
             bool sharing=false;
+            Func<Task<bool>> resume=async delegate {
+                // Hold the queue even if showing the prompt fails. The user may
+                // have switched documents, so the old sharing decision expires.
+                haltQueue=true;
+                if(!await ResumeDrive(token,receipt,history,limit)) return false;
+                sharing=false;
+                plannerRequest=request;
+                haltQueue=false;
+                return true;
+            };
             for(int i=0;i<limit;i++) {
                 active.CancelAfter(TimeSpan.FromMinutes(4));
                 token.ThrowIfCancellationRequested();
@@ -590,7 +600,7 @@ partial class Program
                 Step("Captured selected window");
                 int[] point=null;
                 if(buttonName!=null && (history.Count==0 || matchedLocally))
-                    point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName,token),token);
+                    point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName,token,routineButton!=null || matchedLocally),token);
                 if(point==null && (routineButton!=null || matchedLocally)) {
                     point=await WaitForButton(hwnd,identity,buttonName,token);
                     if(point!=null) {
@@ -649,8 +659,7 @@ partial class Program
                     if(taskMode=="Drive" && driveGuard==null) driveGuard=Desktop.BeginDriveGuard(win);
                     if(driveGuard!=null && Desktop.DriveInterrupted) {
                         driveGuard.Dispose(); driveGuard=null;
-                        if(!await ResumeDrive(token,receipt,history)) return;
-                        i--; // Resuming discards the pending action and requires a fresh turn.
+                        if(!await resume()) return;
                         continue;
                     }
                     receipt.Stage="Model request";
@@ -665,8 +674,7 @@ partial class Program
                     bool interrupted=Desktop.DriveInterrupted;
                     driveGuard.Dispose(); driveGuard=null;
                     if(interrupted) {
-                        if(!await ResumeDrive(token,receipt,history)) return;
-                        i--; // Resuming discards the pending action and requires a fresh turn.
+                        if(!await resume()) return;
                         continue;
                     }
                 }
@@ -710,7 +718,7 @@ partial class Program
                 }
                 if(previous!=null && previous.op==p.op && previous.x==p.x && previous.y==p.y &&
                    previous.endX==p.endX && previous.endY==p.endY && previous.text==p.text &&
-                   previous.amount==p.amount && await Task.Run(()=>Desktop.VisiblySame(previousFrame,jpeg),token)) {
+                   previous.amount==p.amount && await Task.Run(()=>Desktop.VisiblySame(previousFrame,jpeg,p.x,p.y,p.Point(taskMode)),token)) {
                     receipt.Outcome="Repeated action blocked";
                     haltQueue=true;
                     Status("The window looks unchanged. Check the last action before trying again.");
@@ -729,7 +737,13 @@ partial class Program
                 string result=null;
                 bool tookOver=false;
                 try {
-                    if(taskMode=="Drive") {driveGuard=Desktop.BeginDriveGuard(win);win.Topmost=false;}
+                    if(taskMode=="Drive") {
+                        haltQueue=true;
+                        await WaitForApprovalRelease(token);
+                        driveGuard=Desktop.BeginDriveGuard(win);
+                        haltQueue=false;
+                        win.Topmost=false;
+                    }
                     result=await Task.Run(()=> {
                         if(!ReferenceEquals(identity,Desktop.Identity(hwnd)) ||
                            (routineButton!=null && !SameApp(Desktop.AppPath(hwnd),routineApp)))
@@ -751,8 +765,7 @@ partial class Program
                 if(tookOver) {
                     driveGuard.Dispose(); driveGuard=null;
                     win.Topmost=true;
-                    if(!await ResumeDrive(token,receipt,history)) return;
-                    i--; // Resuming discards the pending action and requires a fresh turn.
+                    if(!await resume()) return;
                     continue;
                 }
                 win.Topmost=true;
@@ -764,11 +777,11 @@ partial class Program
                 previousFrame=jpeg;
                 if(i+1<limit) {
                     receipt.Stage="Checking result";
-                    bool changed=await WaitForChange(hwnd,identity,jpeg,token);
+                    bool changed=await WaitForChange(hwnd,identity,jpeg,p,taskMode,token);
                     Step(changed?"Window changed. Checking result.":"No visible change. Result unconfirmed.");
                     if(driveGuard!=null && Desktop.DriveInterrupted) {
                         driveGuard.Dispose(); driveGuard=null;
-                        if(!await ResumeDrive(token,receipt,history)) return;
+                        if(!await resume()) return;
                     }
                 }
             }

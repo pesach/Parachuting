@@ -36,7 +36,7 @@ public static partial class Desktop
     }
 
     // Only observe device activity. RID_HEADER never reads a key, scan code
-    // or cursor delta. SendInput does not originate at a raw input device.
+    // or cursor delta. A zero device handle can be a real precision touchpad.
     sealed class DriveGuard : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]

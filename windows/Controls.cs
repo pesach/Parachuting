@@ -235,17 +235,17 @@ public static partial class Desktop
         if (String.IsNullOrEmpty(before) || String.IsNullOrEmpty(after)) return false;
         if (before == after) return true;
         if (!hasPoint) return false;
-        return ComparePixels(before,after,x,y,true);
+        return ComparePixels(before,after,x,y,true,true);
     }
 
     // Result observation tolerates minor animation everywhere. Authorization always
     // uses Matches above and retains an exact region around the action.
-    public static bool VisiblySame(string before,string after)
+    public static bool VisiblySame(string before,string after,int x,int y,bool hasPoint)
     {
-        return before==after || ComparePixels(before,after,0,0,false);
+        return before==after || ComparePixels(before,after,x,y,hasPoint,false);
     }
 
-    static bool ComparePixels(string before,string after,int x,int y,bool exactPoint)
+    static bool ComparePixels(string before,string after,int x,int y,bool hasPoint,bool exactPoint)
     {
         using (var a = new MemoryStream(Convert.FromBase64String(before)))
         using (var b = new MemoryStream(Convert.FromBase64String(after)))
@@ -253,7 +253,7 @@ public static partial class Desktop
         using (var last = new Bitmap(b))
         {
             int w = first.Width, h = first.Height;
-            if (first.Size != last.Size || x<0 || x>=w || y<0 || y>=h) return false;
+            if (first.Size != last.Size || (hasPoint && (x<0 || x>=w || y<0 || y>=h))) return false;
             var area = new Rectangle(0,0,w,h);
             var left = first.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
             var right = last.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
@@ -261,7 +261,7 @@ public static partial class Desktop
             {
                 var rowA = new byte[3*w];
                 var rowB = new byte[3*w];
-                int changed = 0;
+                int changed = 0, nearby = 0;
                 long total = 0;
                 for (int j=0; j<h; ++j)
                 {
@@ -272,7 +272,10 @@ public static partial class Desktop
                         int delta = Math.Abs(rowA[i]-rowB[i]) + Math.Abs(rowA[i+1]-rowB[i+1]) +
                             Math.Abs(rowA[i+2]-rowB[i+2]);
                         if (delta == 0) continue;
-                        if (exactPoint && Math.Abs(i/3-x)<=64 && Math.Abs(j-y)<=64) return false;
+                        // A small checkbox can change far less than the full-frame threshold.
+                        if (hasPoint && Math.Abs(i/3-x)<=64 && Math.Abs(j-y)<=64) {
+                            if (exactPoint || (delta>72 && ++nearby>=24)) return false;
+                        }
                         total += delta;
                         if (total > 3L*w*h/10 || (delta>24 && ++changed>Math.Min(1024,w*h/500))) return false;
                     }
@@ -395,7 +398,7 @@ public static partial class Desktop
 
     // Resolve only explicit, single-button requests. Never infer a click from
     // instructions in the window, or choose between two controls with the same label.
-    public static int[] NamedButton(long hwnd, string name, System.Threading.CancellationToken token = default(System.Threading.CancellationToken))
+    public static int[] NamedButton(long hwnd, string name, System.Threading.CancellationToken token = default(System.Threading.CancellationToken), bool strict=true)
     {
         using (new Pixels())
         {
@@ -435,6 +438,9 @@ public static partial class Desktop
                 if(truncated) break;
             }
             Check(h,target,r);
+            // An ordinary request may still use the model after sharing review.
+            // A saved routine or recheck must never use a partial match or change routes.
+            if(truncated && !strict) return null;
             Require(!truncated,"Cannot verify a unique button in this window. Choose a smaller view.");
             return found;
         }

@@ -165,7 +165,8 @@ def _acting_session(dry_run: bool):
 
     import win32api
     import win32con
-    import win32event
+    import ctypes
+    from ctypes import wintypes
     import win32security
 
     token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
@@ -174,13 +175,25 @@ def _acting_session(dry_run: bool):
         name = "Local\\Parachuting.Acting." + win32security.ConvertSidToStringSid(sid)
     finally:
         token.Close()
-    handle = win32event.CreateEvent(None, True, False, name)
+    # ctypes snapshots the thread's last-error value at the native call boundary.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateEventW
+    create.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    handle = create(None, True, False, name)
+    error = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(error)
     try:
-        if win32api.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        if error == 183:  # ERROR_ALREADY_EXISTS
             raise ValueError("Another Parachuting task controls input. Stop it or use Preview.")
         yield
     finally:
-        handle.Close()
+        if not close(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 class SessionBrain(Brain):

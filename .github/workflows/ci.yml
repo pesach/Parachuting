@@ -54,8 +54,14 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $venv = (Resolve-Path '.\.venv').Path
-          & .\.ci-previous\windows\build.ps1 -Venv $venv
+          Push-Location '.\.ci-previous'
+          try {
+              python -m venv .venv
+              if ($LASTEXITCODE) { throw 'Could not create the baseline environment.' }
+              & .\.venv\Scripts\python.exe -m pip install -e '.[dev,voice]'
+              if ($LASTEXITCODE) { throw 'Could not install baseline dependencies.' }
+              & .\windows\build.ps1
+          } finally { Pop-Location }
           & .\windows\build.ps1
           function Get-BuiltPackage($Root) {
               $folders = @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'ParachutingSetup.exe') })

@@ -25,12 +25,18 @@ function Invoke-SetupButton($Process,[string]$Label) {
         $Process.Refresh()
         if ($Process.HasExited) { throw ('Exited before '+$Label) }
         if ($Process.MainWindowHandle -eq [IntPtr]::Zero) { continue }
-        $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
-        $button=$dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
-        if ($button -and $button.Current.IsEnabled -and $button.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
-            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-            return
+        try {
+            $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+            if (!$dialog) { continue }
+            $button=$dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+            if (!$button -or !$button.Current.IsEnabled -or $button.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+            $pattern=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        } catch [System.Windows.Automation.ElementNotAvailableException],[System.Runtime.InteropServices.COMException] {
+            continue
         }
+        # Reacquire a transient element, but never replay an uncertain invocation.
+        $pattern.Invoke()
+        return
     }
     throw ('Dialog timeout waiting for '+$Label)
 }
