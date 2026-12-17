@@ -520,7 +520,7 @@ partial class Program
         if(LiveBusy || active!=null || closing) return;
         StopNarration(true);
         if(mode!=taskMode) Mode(taskMode);
-        if(routineButton==null && request!=localRequest && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
+        if(routineButton==null && request!=localRequest && !IsLocalCommand(request) && !ValidModel(Get<TextBox>("Model").Text.Trim())) {
             Expand(true);
             Get<StackPanel>("Options").Visibility=Visibility.Visible;
             Get<TextBox>("Model").Focus();
@@ -533,7 +533,7 @@ partial class Program
             return;
         }
         var intent=System.Text.RegularExpressions.Regex.Match(request.Trim(),
-            @"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)\s+(?i:button)[.!]?\z");
+            @"\A(?i:click|press)\s+(?i:the\s+)?([^.\r\n]{1,80}?)(?:\s+(?i:button))?[.!]?\z");
         string buttonName=intent.Success?intent.Groups[1].Value.Trim().Trim('"'):null;
         bool customPreview=manual && taskMode=="Preview" && !localOnly && !review && scheduleId==null && routineButton==null;
         bool area=customPreview && AreaOnly;
@@ -544,7 +544,7 @@ partial class Program
         var provider=VendorId(providerName);
         string spec=provider+":"+Get<TextBox>("Model").Text.Trim();
         if(!hotkey && mode!="Preview") {Status("Global stop unavailable. Close other instances and reopen.");return;}
-        var endpoint=routineButton==null && !localOnly && IsLocalProvider(provider)?Server():"";
+        var endpoint=routineButton==null && !localOnly && !IsLocalCommand(request) && IsLocalProvider(provider)?Server():"";
         if(endpoint==null) { Expand(true);Get<StackPanel>("Options").Visibility=Visibility.Visible;return; }
         int limit=(int)Get<ComboBox>("Limit").SelectedItem;
         active=new CancellationTokenSource();
@@ -603,10 +603,35 @@ partial class Program
                 }
                 string controls="";
                 Step("Captured selected window");
+                if(!area && !walkthrough && !localOnly && history.Count==0 && IsShowNumbersCommand(request)) {
+                    receipt.Turns++;
+                    bool shown=await ShowNumberedPreview(hwnd,title,jpeg,token);
+                    receipt.Outcome=shown?"Numbered buttons shown":"No buttons found";
+                    if(shown) Status("Numbered buttons shown. No input was sent.");
+                    return;
+                }
+                Plan localPlan=null;
+                NumberedControl numberedItem=null;
+                string localErr=null;
+                bool localAction=false;
+                if(!area && !walkthrough && !localOnly && routineButton==null && history.Count==0) {
+                    if(!TryResolveNumberedClick(request,hwnd,taskMode,jpeg,out localPlan,out numberedItem,out localErr) && localErr==null) {
+                        var frame=new BitmapImage();
+                        using(var ms=new MemoryStream(Convert.FromBase64String(jpeg))) {
+                            frame.BeginInit(); frame.CacheOption=BitmapCacheOption.OnLoad; frame.StreamSource=ms; frame.EndInit();
+                        }
+                        TryParseLocalCommand(request,taskMode,frame.PixelWidth,frame.PixelHeight,out localPlan,out localErr);
+                    }
+                    if(localErr!=null) {
+                        receipt.Outcome="Local command blocked";
+                        Status(localErr);
+                        return;
+                    }
+                }
                 int[] point=null;
-                if(buttonName!=null && (history.Count==0 || matchedLocally))
+                if(localPlan==null && buttonName!=null && (history.Count==0 || matchedLocally))
                     point=await ResolveSpokenButton(hwnd,buttonName,token,routineButton!=null || matchedLocally);
-                if(point==null && (routineButton!=null || matchedLocally)) {
+                if(localPlan==null && point==null && (routineButton!=null || matchedLocally)) {
                     point=await WaitForButton(hwnd,identity,buttonName,token);
                     if(point!=null) {
                         jpeg=await Task.Run(()=>Desktop.Capture(hwnd),token);
@@ -616,9 +641,14 @@ partial class Program
                 }
                 receipt.Turns++;
                 Plan p;
-                if(point!=null) {
+                if(localPlan!=null) {
+                    p=localPlan;
+                    localAction=true;
+                    Step("Matched local command");
+                } else if(point!=null) {
                     p=new Plan {op="click",x=point[0],y=point[1],text=""};
                     matchedLocally=true;
+                    localAction=true;
                     Step("Matched button by name");
                 } else {
                     if(localOnly) {Status("Could not find that button. Open Setup guide and try another one.");return;}
@@ -764,6 +794,7 @@ partial class Program
                             if(again==null || again[0]!=p.x || again[1]!=p.y)
                                 throw new InvalidOperationException("Button changed. Review a fresh request.");
                         }
+                        if(numberedItem!=null) VerifyNumberedControlUnchanged(hwnd,numberedItem);
                         return Desktop.Execute(hwnd,taskMode,p.op,p.x,p.y,p.text,p.amount,token,p.endX,p.endY);
                     },token);
                 } catch(Desktop.TakeoverException e) {
@@ -779,7 +810,11 @@ partial class Program
                 win.Topmost=true;
                 receipt.Actions++;
                 Step(result);
-                if(point!=null) {approvedButton=buttonName;receipt.Outcome="Approved click sent";Status(receipt.Summary());return;}
+                if(localAction) {
+                    if(point!=null && buttonName!=null) {approvedButton=buttonName;receipt.Outcome="Approved click sent";}
+                    else receipt.Outcome="Local action sent";
+                    Status(receipt.Summary());return;
+                }
                 history.Add(p+" • "+result);
                 previous=p;
                 previousFrame=jpeg;

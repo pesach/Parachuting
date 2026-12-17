@@ -107,7 +107,7 @@ async def record(spec):
 
     def emit(payload):
         with stdout_lock:
-            print(json.dumps(payload), flush=True)
+            print(json.dumps(payload, separators=(",", ":")), flush=True)
 
     def warm_local():
         try:
