@@ -72,18 +72,25 @@ class OpenAIResponses:
                         event = json.loads(data)
                     except json.JSONDecodeError as exc:
                         raise IncompleteResponse() from exc
+                    if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+                        raise IncompleteResponse()
                     kind = event["type"]
                     if kind == "response.output_text.delta":
+                        if not isinstance(event.get("delta"), str):
+                            raise IncompleteResponse()
                         timing.mark_token()
                         yield event["delta"]
                     elif kind == "response.incomplete":
                         raise IncompleteResponse()
                     elif kind == "response.completed":
-                        if event["response"].get("status", "completed") != "completed":
+                        result = event.get("response")
+                        if not isinstance(result, dict) or result.get("status") != "completed":
+                            raise IncompleteResponse()
+                        usage = result.get("usage") or {}
+                        if not isinstance(usage, dict):
                             raise IncompleteResponse()
                         timing.complete = True
                         timing.mark_done()
-                        usage = event["response"].get("usage") or {}
                         timing.input_tokens = usage.get("input_tokens")
                         timing.output_tokens = usage.get("output_tokens")
                         return

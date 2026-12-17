@@ -80,17 +80,33 @@ class OpenAICompatibleProvider:
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {msg[:200]}")
             choices = ev.get("choices") or []
-            if len(choices) > 1:
+            if not isinstance(choices, list) or len(choices) > 1:
                 raise IncompleteResponse()
             for choice in choices:
-                if choice.get("index", 0) != 0 or timing.complete:
+                if not isinstance(choice, dict) or choice.get("index", 0) != 0:
                     raise IncompleteResponse()
                 reason = choice.get("finish_reason")
-                if reason is not None:
+                delta = choice.get("delta")
+                if delta is None:
+                    delta = {}
+                if not isinstance(delta, dict):
+                    raise IncompleteResponse()
+                text = delta.get("content")
+                if text is not None and not isinstance(text, str):
+                    raise IncompleteResponse()
+                if timing.complete:
+                    # Some usage trailers include an empty choice. No second
+                    # terminal event, text, or tool call is permitted.
+                    if (
+                        reason not in (None, "") or text or delta.keys() - {"content"}
+                        or choice.get("message") or choice.get("text")
+                    ):
+                        raise IncompleteResponse()
+                    continue
+                if reason not in (None, ""):
                     if reason != "stop":
                         raise IncompleteResponse()
                     timing.complete = True
-                text = (choice.get("delta") or {}).get("content")
                 if text:
                     timing.mark_token()
                     yield text

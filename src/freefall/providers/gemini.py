@@ -45,13 +45,23 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
 
 def checked_candidates(event: dict, timing: StreamTiming):
     candidates = event.get("candidates") or []
-    if len(candidates) > 1 or event.get("promptFeedback", {}).get("blockReason"):
+    if not isinstance(candidates, list) or len(candidates) > 1 or event.get("promptFeedback", {}).get("blockReason"):
         raise IncompleteResponse()
     for candidate in candidates:
-        if timing.complete or candidate.get("index", 0) != 0:
+        if not isinstance(candidate, dict) or candidate.get("index", 0) != 0:
             raise IncompleteResponse()
         reason = candidate.get("finishReason")
-        if reason is not None:
+        pending = reason in (None, "", "FINISH_REASON_UNSPECIFIED")
+        if timing.complete:
+            # Accept only metadata after STOP, never another payload or finish.
+            content = candidate.get("content", {})
+            if (
+                not pending or not isinstance(content, dict)
+                or content.keys() - {"role", "parts"} or content.get("parts")
+            ):
+                raise IncompleteResponse()
+            continue
+        if not pending:
             if reason != "STOP":
                 raise IncompleteResponse()
             timing.complete = True

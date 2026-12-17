@@ -182,7 +182,7 @@ def _coerce(current: Any, raw: str) -> Any:
     if isinstance(current, float):
         return float(raw)
     if isinstance(current, list):
-        return [p for p in raw.split(",") if p]
+        return [p.strip() for p in raw.split(",") if p.strip()]
     return raw
 
 
@@ -196,13 +196,16 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
             if not path and p == Path("freefall.toml"):
                 data = {k: v for k, v in data.items() if k.replace("-", "_") in PROJECT_TUNING}
             _apply(cfg, data)
+    # A malformed TOML value must not change how a trusted environment
+    # override is parsed (especially the exact-model allowlists).
+    defaults = Config()
     for f in fields(cfg):
         raw = os.environ.get(f"FREEFALL_{f.name.upper()}")
-        if raw is not None and not isinstance(getattr(cfg, f.name), dict):
-            setattr(cfg, f.name, _coerce(getattr(cfg, f.name), raw))
+        if raw is not None and not isinstance(getattr(defaults, f.name), dict):
+            setattr(cfg, f.name, _coerce(getattr(defaults, f.name), raw))
     for env, name in FREEFALL_ENVS.items():
         if os.environ.get(env):
-            setattr(cfg, name, _coerce(getattr(cfg, name), os.environ[env]))
+            setattr(cfg, name, _coerce(getattr(defaults, name), os.environ[env]))
     if overrides:
         _apply(cfg, {k: v for k, v in overrides.items() if v is not None})
     return cfg
