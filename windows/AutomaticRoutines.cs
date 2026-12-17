@@ -40,17 +40,42 @@ partial class Program
         return box;
     }
 
+    TextBox AutomationNumber(StackPanel host,string label,int initial)
+    {
+        host.Children.Add(new TextBlock {Text=label,Margin=new Thickness(0,6,0,2)});
+        var field=new TextBox {Text=initial.ToString(),Style=(Style)win.FindResource("SettingsField")};
+        AutomationProperties.SetName(field,label);
+        field.GotKeyboardFocus+=delegate {field.SelectAll();};
+        host.Children.Add(field);
+        return field;
+    }
+
+    static bool ReadAutomationNumber(TextBox field,TextBlock info,int max,out int value)
+    {
+        if(Int32.TryParse(field.Text.Trim(),System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out value) && value>0 && value<=max) return true;
+        info.Text=AutomationProperties.GetName(field)+" must be a whole number from 1 to "+max+".";
+        field.Focus();field.SelectAll();
+        return false;
+    }
+
     void BindAutomaticRoutines(StackPanel host)
     {
         if(review) {host.Visibility=Visibility.Collapsed;return;}
         var hint=new TextBlock {TextWrapping=TextWrapping.Wrap,
-            Text="Choose a trusted window in Background mode. Approvals expire after 15 minutes. Stop anytime."};
+            Text="Choose a trusted window in Background mode. Stop anytime. The first limit reached ends the run."};
         host.Children.Add(hint);
         var buttons=AutomaticChoice(host,"Automatic button");
         buttons.DisplayMemberPath="Value";
         buttons.SelectedValuePath="Key";
-        var timing=AutomaticChoice(host,"Run when","On appearance","Every 10 seconds","Every minute","Every 5 minutes");
-        var limit=AutomaticChoice(host,"Click limit","1 click","3 clicks","10 clicks");
+        var timing=AutomaticChoice(host,"Run when","On appearance","Repeat at an interval");
+        var repeat=new StackPanel();
+        host.Children.Add(repeat);
+        var interval=AutomationNumber(repeat,"Repeat every (seconds)",10);
+        repeat.Visibility=Visibility.Collapsed;
+        timing.SelectionChanged+=delegate {repeat.Visibility=timing.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;};
+        var limit=AutomationNumber(host,"Click limit",1);
+        var duration=AutomationNumber(host,"Approval duration (minutes)",15);
         var start=new Button {Content="Review automation",Margin=new Thickness(0,8,0,4)};
         host.Children.Add(start);
         var info=new TextBlock {TextWrapping=TextWrapping.Wrap};
@@ -98,17 +123,26 @@ partial class Program
                     "Finish other tasks and select Background mode first.";
                 return;
             }
-            if(Target.SelectedValue==null || buttons.SelectedValue==null || timing.SelectedIndex<0 || limit.SelectedIndex<0) {
+            if(Target.SelectedValue==null || buttons.SelectedValue==null || timing.SelectedIndex<0) {
                 info.Text="Choose a window, button, timing and click limit.";return;
             }
             long hwnd=(long)Target.SelectedValue;
             string label=(string)buttons.SelectedValue;
-            int seconds=new[]{0,10,60,300}[timing.SelectedIndex];
-            int maximum=new[]{1,3,10}[limit.SelectedIndex];
+            int seconds=0,maximum,minutes;
+            // .NET Framework timer delays must fit in signed 32-bit milliseconds.
+            if((timing.SelectedIndex==1 && !ReadAutomationNumber(interval,info,Int32.MaxValue/1000,out seconds)) ||
+               !ReadAutomationNumber(limit,info,Int32.MaxValue,out maximum) ||
+               !ReadAutomationNumber(duration,info,Int32.MaxValue/60000,out minutes)) return;
+            var lifetime=TimeSpan.FromMinutes(minutes);
+            if(lifetime.TotalSeconds<=seconds) {
+                info.Text="The first click must happen before approval expires. Increase the duration or choose a shorter interval.";
+                duration.Focus();duration.SelectAll();return;
+            }
+            string period=minutes+(minutes==1?" minute":" minutes");
             var session=new CancellationTokenSource();
             automatic=session;
             start.Content="Stop automation";
-            buttons.IsEnabled=timing.IsEnabled=limit.IsEnabled=false;
+            buttons.IsEnabled=timing.IsEnabled=interval.IsEnabled=limit.IsEnabled=duration.IsEnabled=false;
             int clicks=0;
             Desktop.AutomaticButton action=null;
             string outcome="Automation cancelled.";
@@ -120,23 +154,24 @@ partial class Program
                     if(target.Key!=hwnd || !Desktop.CanBindApp(app) || !SafeReviewText(target.Value) ||
                         target.Value.IndexOfAny(new[]{'\r','\n','\t','\u2028','\u2029'})>=0 || target.Value.Length>180)
                         throw new InvalidOperationException();
-                    action=new Desktop.AutomaticButton(hwnd,target.Value,label);
+                    action=new Desktop.AutomaticButton(hwnd,target.Value,label,lifetime);
                     info.Text="Checking the selected window…";
                     bool visible=await Task.Run(()=>action.CheckButton(false,token),token);
                     token.ThrowIfCancellationRequested();
                     if(!AutomaticReady()) return;
                     string rule=seconds==0?"Once when visible, then only after disappearing and returning.":
-                        timing.SelectedItem+". The first click waits one interval.";
+                        "Every "+seconds+(seconds==1?" second":" seconds")+". The first click waits one interval.";
                     if(!visible) rule="No match yet. The first matching button will be eligible.\n"+rule;
                     if(MessageBox.Show(win,"Allow unattended clicks on “"+label+"”?\n\n"+Path.GetFileName(app)+
-                        "\n"+target.Value+"\n\n"+rule+"\nUp to "+maximum+" in 15 minutes. Stop with "+stopKey+
+                        "\n"+target.Value+"\n\n"+rule+"\nUp to "+maximum+(maximum==1?" click":" clicks")+" within "+period+". Stop with "+stopKey+
                         ".\n\nOnly approve a trusted app. A button name cannot prove what the app will do.",
                         "Authorize automatic clicks",MessageBoxButton.YesNo,MessageBoxImage.Warning,
                         MessageBoxResult.No)!=MessageBoxResult.Yes) return;
                     token.ThrowIfCancellationRequested();
-                    session.CancelAfter(TimeSpan.FromMinutes(15));
-                    LiveIndicator("Automatic clicks active");
                     action.Start();
+                    session.CancelAfter(lifetime);
+                    LiveIndicator("Automatic clicks until "+DateTime.Now.Add(lifetime).ToString("T"));
+
                     bool armed=true;
                     while(clicks<maximum) {
                         info.Text="Active · "+clicks+" of "+maximum+" clicks · Stop with "+stopKey;
@@ -152,14 +187,14 @@ partial class Program
                     }
                     outcome=clicks==maximum?"Click limit reached.":"Automation stopped.";
                 }
-            } catch(OperationCanceledException) {outcome="Automation stopped or expired.";}
+            } catch(OperationCanceledException) {outcome=action!=null && action.Expired?"Approval expired.":"Automation stopped.";}
               catch(Desktop.DispatchedException) {outcome="Stopped after dispatch. Check the target before trying again.";}
               catch(Exception) {outcome="Stopped. Check the window, unique button and other running tasks.";}
             finally {
                 automatic=null;
                 LiveIndicator("");
                 session.Dispose();
-                buttons.IsEnabled=timing.IsEnabled=limit.IsEnabled=true;
+                buttons.IsEnabled=timing.IsEnabled=interval.IsEnabled=limit.IsEnabled=duration.IsEnabled=true;
                 start.Content="Review automation";
                 if(!closing) {
                     if(!Object.Equals(Target.SelectedValue,hwnd)) populate();
@@ -181,6 +216,8 @@ public static partial class Desktop
     internal sealed class AutomaticButton
     {
         readonly Stopwatch elapsed=new Stopwatch();
+        readonly TimeSpan lifetime;
+        internal bool Expired {get {return elapsed.Elapsed>=lifetime;}}
         internal int Sent {get;private set;}
         internal void Start() { elapsed.Start(); }
 
@@ -196,13 +233,14 @@ public static partial class Desktop
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]
         static extern bool GetUserObjectInformation(IntPtr desktop,int index,StringBuilder value,int size,out int needed);
 
-        internal AutomaticButton(long hwnd,string title,string label)
+        internal AutomaticButton(long hwnd,string title,string label,TimeSpan lifetime)
         {
             Require(Array.IndexOf(AutomaticLabels,label)>=0,"Unsupported automatic action.");
             h=new IntPtr(hwnd);
             owner=Lookup(h);
             this.title=title;
             this.label=label;
+            this.lifetime=lifetime;
             using(new Pixels()) frame=Bounds(h);
         }
 
@@ -286,7 +324,7 @@ public static partial class Desktop
                 VerifyWindow();
                 bool focused=GetForegroundWindow()==h;
                 token.ThrowIfCancellationRequested();
-                if(!elapsed.IsRunning || elapsed.Elapsed>=TimeSpan.FromMinutes(15))
+                if(!elapsed.IsRunning || Expired)
                     throw new OperationCanceledException();
                 try { ((InvokePattern)pattern).Invoke(); }
                 catch(Exception) { throw new DispatchedException("Click delivery uncertain."); }
