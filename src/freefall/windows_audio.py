@@ -6,6 +6,7 @@ import threading
 
 from .audio.local_speech import install, is_local, problem
 from .audio.stt import make_stt
+from .audio.vad import rms_dbfs
 from .config import Config, DEFAULT_BASE_URLS
 from .providers._http import aclose_all
 
@@ -93,6 +94,9 @@ async def record(spec):
     index = selected["index"]
     rate = int(sd.query_devices(index)["default_samplerate"])
     audio = bytearray()
+    peak_db = -120.0
+    report_at = 0
+    quiet = True
     finished = threading.Event()
     submit = []
 
@@ -109,12 +113,25 @@ async def record(spec):
             if overflow:
                 return {"error": "Audio dropped. Try recording again."}
             audio.extend(block)
+            # Send only a coarse local reading every 200 ms. SAPI uses its own level scale.
+            peak_db = max(peak_db, rms_dbfs(bytes(block)))
+            quiet = quiet and peak_db < -60.0
+            if len(audio) >= report_at:
+                level = max(0, min(100, round((peak_db + 72) * 100 / 72)))
+                print(json.dumps({"level": level}), flush=True)
+                report_at = len(audio) + rate * 2 // 5
+                peak_db = -120.0
     if not finished.is_set():
         print('{"full":true}', flush=True)
         finished.wait()
     if not submit or len(audio) < rate // 2:
         return {"error": "Speak for at least a quarter second after Recording appears. No audio sent."}
+    # A quiet voice can fall below the meter floor. Only reject digital silence.
+    if not any(audio):
+        return {"error": "No sound detected. Unmute and try again or change the microphone in Settings. No audio sent."}
     if spec in CLOUD:
+        if quiet:
+            print('{"quiet":true}', flush=True)
         print('{"confirm":true}', flush=True)
         if sys.stdin.readline().strip() != "transcribe":
             return {"error": "Recording discarded."}

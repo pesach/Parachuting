@@ -348,6 +348,7 @@
        <Button Name="Stop" DockPanel.Dock="Right" Content="■  Stop" Foreground="{DynamicResource Danger}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Top"/>
        <ScrollViewer MaxHeight="122" VerticalScrollBarVisibility="Auto"><TextBlock Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite"/></ScrollViewer>
       </DockPanel>
+      <TextBlock Name="InputLevel" Visibility="Collapsed" Margin="0,5,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
       <StackPanel Name="Timeline"/>
      </StackPanel>
     </Border>
