@@ -16,6 +16,9 @@ public static partial class Desktop
         foreach(AutomationElement field in fields)
         {
             var box=field.Current.BoundingRectangle;
+            // Collapsed WPF controls remain in the automation tree with no pixels.
+            // Never exempt a focused field or a visible field with missing geometry.
+            if(box.IsEmpty && field.Current.IsOffscreen && !field.Current.HasKeyboardFocus) continue;
             double left=Math.Max(frame.Left,Math.Floor(box.Left));
             double top=Math.Max(frame.Top,Math.Floor(box.Top));
             double right=Math.Min(frame.Right,Math.Ceiling(box.Right));

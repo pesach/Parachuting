@@ -25,3 +25,5 @@ For a portable installation, extract the ZIP or run setup with **/extract** foll
 ## Package checks
 
 Run the extracted **Uninstall.exe** with **/verify** to compare the packaged files against its embedded SHA-256 inventory without touching the registry or removing files. Exit code 0 indicates a match. The inventory excludes the uninstaller itself, so also check the release artifact digest and, where applicable, the signature.
+
+On pushes to main, Windows CI builds both the pinned Preview 12 source and this checkout on a fresh GitHub-hosted runner. The installation check drives the real Install, Update and Finish dialogs, launches the Start menu shortcut, checks the registered location and package inventory, then runs the removal dialog from a temporary copy. It verifies the previous installation and a checksum document outside the package inventory survive. This check is restricted to disposable hosted runners and does not run for pull requests.

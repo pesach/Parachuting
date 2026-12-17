@@ -121,6 +121,11 @@ partial class Program
     void Heard(string words)
     {
         if(String.Equals(words.TrimEnd('.', '!'),"stop",StringComparison.OrdinalIgnoreCase)) { Cancel(); return; }
+        if(pausedForUser) {
+            if(choicePrompt!=null && String.Equals(words.Trim().TrimEnd('.','!'),"continue",StringComparison.OrdinalIgnoreCase))
+                choicePrompt.TrySetResult("Resume");
+            return;
+        }
         if(active!=null) {
             if(!review && localRequest==null && Target.SelectedValue!=null && !String.IsNullOrWhiteSpace(words)) {
                 var title=((KeyValuePair<long,string>)Target.SelectedItem).Value;
@@ -352,14 +357,14 @@ partial class Program
     async Task<bool> Approve(string jpeg,Plan plan,string title,CancellationToken token)
     {
         active.CancelAfter(Timeout.Infinite);
-        if(!win.IsVisible) Notify(mode=="Preview"?"Preview ready":"Approval needed",title+": "+plan.ToString());
+        if(!win.IsVisible) Notify(mode=="Preview"?"Preview ready":"Approval needed","Open Parachuting to review the next step.");
         Show();
         Get<StackPanel>("Inputs").Visibility=Visibility.Collapsed;
         Label(mode=="Preview"?"Preview":"Waiting for you","#E69C0A");
         Get<Image>("Shot").Stretch=Stretch.Uniform;
         Get<Image>("Shot").MaxHeight=270;
         Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
-        Get<Image>("Shot").Source=Picture(jpeg,plan);
+        Get<Image>("Shot").Source=jpeg==null?null:Picture(jpeg,plan);
         Get<TextBlock>("Action").Text=localRequest!=null?"The ring marks the button in "+title+". No click was sent.":mode+" • "+title+"\n"+(mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:plan.ToString());
         Get<StackPanel>("ChoiceButtons").Visibility=Visibility.Collapsed;
         Btn("Allow").Visibility=Visibility.Visible;
@@ -392,7 +397,7 @@ partial class Program
         Get<Image>("Shot").Stretch=Stretch.Uniform;
         Get<Image>("Shot").MaxHeight=220;
         Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
-        Get<Image>("Shot").Source=Picture(jpeg,plan);
+        Get<Image>("Shot").Source=jpeg==null?null:Picture(jpeg,plan);
         Get<TextBlock>("Action").Text=title+"\n"+plan.text;
         var box=Get<StackPanel>("ChoiceButtons");
         box.Children.Clear();
@@ -545,7 +550,17 @@ partial class Program
         var planner=new Planner();
         var receipt=new TaskReceipt();
         string approvedButton=null, appPath=null, plannerRequest=request;
+        IDisposable lease=null, driveGuard=null;
+        Plan previous=null;
+        string previousFrame=null;
+        bool haltQueue=false, matchedLocally=false;
         try {
+            if(taskMode!="Preview") {
+                receipt.Stage="Input ownership";
+                haltQueue=true;
+                lease=ClaimInput();
+                haltQueue=false;
+            }
             receipt.Stage="Window eligibility";
             appPath=Desktop.AppPath(hwnd);
             if(routineButton!=null && !SameApp(appPath,routineApp)) {
@@ -574,16 +589,25 @@ partial class Program
                 catch(System.Runtime.InteropServices.COMException) { Desktop.Validate(hwnd); }
                 Step("Captured selected window");
                 int[] point=null;
-                if(buttonName!=null && history.Count==0)
+                if(buttonName!=null && (history.Count==0 || matchedLocally))
                     point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName,token),token);
+                if(point==null && (routineButton!=null || matchedLocally)) {
+                    point=await WaitForButton(hwnd,identity,buttonName,token);
+                    if(point!=null) {
+                        jpeg=await Task.Run(()=>Desktop.Capture(hwnd),token);
+                        CheckOwner(hwnd,identity);
+                        point=await Task.Run(()=>Desktop.NamedButton(hwnd,buttonName,token),token);
+                    }
+                }
                 receipt.Turns++;
                 Plan p;
                 if(point!=null) {
                     p=new Plan {op="click",x=point[0],y=point[1],text=""};
+                    matchedLocally=true;
                     Step("Matched button by name");
                 } else {
                     if(localOnly) {Status("Could not find that button. Open Setup guide and try another one.");return;}
-                    if(routineButton!=null) {
+                    if(routineButton!=null || matchedLocally) {
                         receipt.Outcome="Routine button unavailable";
                         Status("A unique matching button is required. Nothing was sent.");return;
                     }
@@ -622,15 +646,31 @@ partial class Program
                     token.ThrowIfCancellationRequested();
                     if(!ReferenceEquals(identity,Desktop.Identity(hwnd))) throw new InvalidOperationException("The window changed before sharing.");
                     if(scheduleId!=null) ValidateScheduledTarget(scheduleId,hwnd);
+                    if(taskMode=="Drive" && driveGuard==null) driveGuard=Desktop.BeginDriveGuard(win);
+                    if(driveGuard!=null && Desktop.DriveInterrupted) {
+                        driveGuard.Dispose(); driveGuard=null;
+                        if(!await ResumeDrive(token,receipt,history)) return;
+                        i--; // Resuming discards the pending action and requires a fresh turn.
+                        continue;
+                    }
                     receipt.Stage="Model request";
                     Label("Thinking","#F85A2A");
                     Status("Waiting for "+providerName+" • step "+(i+1));
                     p=await Task.Run(()=>planner.Think(new {spec,endpoint,request=plannerRequest,mode=taskMode,jpeg,controls,history,area,walkthrough},token,provider=="codex",provider),token);
                     token.ThrowIfCancellationRequested();
-                    if(p==null || p.error!=null) { receipt.Outcome="Model request failed";receipt.Category="Provider or response";Status(p==null?"Planner exited without a response.":p.error); return; }
-                    Step("Received model response");
+                    if(p!=null && p.error==null) Step("Received model response");
                 }
                 token.ThrowIfCancellationRequested();
+                if(driveGuard!=null) {
+                    bool interrupted=Desktop.DriveInterrupted;
+                    driveGuard.Dispose(); driveGuard=null;
+                    if(interrupted) {
+                        if(!await ResumeDrive(token,receipt,history)) return;
+                        i--; // Resuming discards the pending action and requires a fresh turn.
+                        continue;
+                    }
+                }
+                if(p==null || p.error!=null) { receipt.Outcome="Model request failed";receipt.Category="Provider or response";Status(p==null?"Planner exited without a response.":p.error); return; }
                 if(area && p.op!="done") {
                     receipt.Outcome="No answer for the selected area"; Status(receipt.Outcome+". Try a more specific question.");return;
                 }
@@ -647,7 +687,7 @@ partial class Program
                     Status("Model response • "+p.text);
                     receipt.Outcome="Model responded";
                     if(manual && !review) SpeakReply(p.text);
-                    if(!win.IsVisible) Notify("Parachuting finished",p.text);
+                    if(!win.IsVisible) Notify("Parachuting finished","Open Parachuting to see the result.");
                     return;
                 }
                 receipt.Stage="Review";
@@ -668,6 +708,14 @@ partial class Program
                     if(!await Approve(jpeg,p,title,token)) {receipt.Outcome="Preview cancelled";Status("Preview cancelled. No input sent.");return;}
                     Status(localOnly?"Preview complete. Nothing was clicked. Try another button or set up your AI.":"Preview only • "+p); receipt.Outcome="Preview only";if(point!=null) approvedButton=buttonName; return;
                 }
+                if(previous!=null && previous.op==p.op && previous.x==p.x && previous.y==p.y &&
+                   previous.endX==p.endX && previous.endY==p.endY && previous.text==p.text &&
+                   previous.amount==p.amount && await Task.Run(()=>Desktop.VisiblySame(previousFrame,jpeg),token)) {
+                    receipt.Outcome="Repeated action blocked";
+                    haltQueue=true;
+                    Status("The window looks unchanged. Check the last action before trying again.");
+                    return;
+                }
                 // Unpositioned actions and drags require an unchanged frame.
                 receipt.Stage="Window recheck";
                 bool localized=p.Point(taskMode) && p.op!="drag" && p.op!="type";
@@ -678,32 +726,56 @@ partial class Program
                 token.ThrowIfCancellationRequested();
                 Label("Working","#F85A2A"); Status("Checking target before input…");
                 receipt.Stage="Input";
-                if(taskMode=="Drive") win.Topmost=false;
-                string result=await Task.Run(()=> {
-                    if(!ReferenceEquals(identity,Desktop.Identity(hwnd)) ||
-                       (routineButton!=null && !SameApp(Desktop.AppPath(hwnd),routineApp)))
-                        throw new InvalidOperationException("Window changed. Review a fresh request.");
-                    Desktop.Validate(hwnd,false);
-                    if(!Desktop.Matches(jpeg,Desktop.Capture(hwnd),p.x,p.y,localized)) throw new InvalidOperationException("Window changed. Review a fresh request.");
-                    token.ThrowIfCancellationRequested();
-                    if(point!=null) {
-                        var again=Desktop.NamedButton(hwnd,buttonName,token);
-                        if(again==null || again[0]!=p.x || again[1]!=p.y)
-                            throw new InvalidOperationException("Button changed. Review a fresh request.");
-                    }
-                    return Desktop.Execute(hwnd,taskMode,p.op,p.x,p.y,p.text,p.amount,token,p.endX,p.endY);
-                },token);
+                string result=null;
+                bool tookOver=false;
+                try {
+                    if(taskMode=="Drive") {driveGuard=Desktop.BeginDriveGuard(win);win.Topmost=false;}
+                    result=await Task.Run(()=> {
+                        if(!ReferenceEquals(identity,Desktop.Identity(hwnd)) ||
+                           (routineButton!=null && !SameApp(Desktop.AppPath(hwnd),routineApp)))
+                            throw new InvalidOperationException("Window changed. Review a fresh request.");
+                        Desktop.Validate(hwnd,false);
+                        if(!Desktop.Matches(jpeg,Desktop.Capture(hwnd),p.x,p.y,localized)) throw new InvalidOperationException("Window changed. Review a fresh request.");
+                        token.ThrowIfCancellationRequested();
+                        if(point!=null) {
+                            var again=Desktop.NamedButton(hwnd,buttonName,token);
+                            if(again==null || again[0]!=p.x || again[1]!=p.y)
+                                throw new InvalidOperationException("Button changed. Review a fresh request.");
+                        }
+                        return Desktop.Execute(hwnd,taskMode,p.op,p.x,p.y,p.text,p.amount,token,p.endX,p.endY);
+                    },token);
+                } catch(Desktop.TakeoverException e) {
+                    if(e.Dispatched) throw;
+                    tookOver=true;
+                }
+                if(tookOver) {
+                    driveGuard.Dispose(); driveGuard=null;
+                    win.Topmost=true;
+                    if(!await ResumeDrive(token,receipt,history)) return;
+                    i--; // Resuming discards the pending action and requires a fresh turn.
+                    continue;
+                }
                 win.Topmost=true;
                 receipt.Actions++;
                 Step(result);
                 if(point!=null) {approvedButton=buttonName;receipt.Outcome="Approved click sent";Status(receipt.Summary());return;}
                 history.Add(p+" • "+result);
-                await Task.Delay(500,token);
+                previous=p;
+                previousFrame=jpeg;
+                if(i+1<limit) {
+                    receipt.Stage="Checking result";
+                    bool changed=await WaitForChange(hwnd,identity,jpeg,token);
+                    Step(changed?"Window changed. Checking result.":"No visible change. Result unconfirmed.");
+                    if(driveGuard!=null && Desktop.DriveInterrupted) {
+                        driveGuard.Dispose(); driveGuard=null;
+                        if(!await ResumeDrive(token,receipt,history)) return;
+                    }
+                }
             }
             receipt.Outcome=walkthrough?"Guide turn limit reached":"Turn limit reached";
             Status(receipt.Summary());
         } catch(Exception e) {
-            if(e is Desktop.DispatchedException) {receipt.Actions++;receipt.Uncertain=true;}
+            if(e is Desktop.DispatchedException || (e is Desktop.TakeoverException && ((Desktop.TakeoverException)e).Dispatched)) {receipt.Actions++;receipt.Uncertain=true;}
             receipt.Category=receipt.Uncertain?"Input uncertain":token.IsCancellationRequested?"Cancelled":
                 e is InvalidOperationException?"Unavailable or refused":"Interrupted";
             receipt.Outcome=receipt.Uncertain?"Input sent but unconfirmed":receipt.Category+" during "+receipt.Stage;
@@ -711,8 +783,13 @@ partial class Program
             string err=receipt.Uncertain?e.Message:token.IsCancellationRequested?"Stopped or timed out. Check the target.":
                 e is InvalidOperationException?e.Message:"Task interrupted ("+e.GetType().Name+"). Check the target and retry.";
             Status(err);
-            if(!win.IsVisible) Notify("Parachuting stopped",err,Forms.ToolTipIcon.Warning);
+            if(!win.IsVisible) Notify("Parachuting stopped","Open Parachuting for details.",Forms.ToolTipIcon.Warning);
         } finally {
+            if(driveGuard!=null) {
+                if(Desktop.DriveInterrupted) haltQueue=true;
+                driveGuard.Dispose();
+            }
+            if(lease!=null) lease.Dispose();
             string finalMessage=Get<TextBlock>("Status").Text;
             Cleanup(planner);
             elapsed.Stop(); Label(voice.Listening?"Listening":"Ready",voice.Listening?"#F85A2A":"#28A578");
@@ -721,7 +798,7 @@ partial class Program
                 supportSummary=receipt.Support(taskMode);
                 Get<TextBlock>("SupportText").Text=supportSummary;
                 if(!area) RecordHistory(request,title,taskMode,receipt.Summary(),receipt.Actions,hwnd,approvedButton,appPath);
-                if(receipt.Uncertain && taskQueue.Count>0) {
+                if((receipt.Uncertain || haltQueue) && taskQueue.Count>0) {
                     taskQueue.Clear();
                     RenderQueue();
                     Status(finalMessage+" Queued actions cleared.");
@@ -737,7 +814,7 @@ partial class Program
             }
             if(review && !closing) {
                 Console.Out.WriteLine(receipt.Summary());Console.Out.Flush();win.Close();
-            } else if(!closing && !receipt.Uncertain && !token.IsCancellationRequested && taskQueue.Count>0) {
+            } else if(!closing && !haltQueue && !receipt.Uncertain && !token.IsCancellationRequested && taskQueue.Count>0) {
                 DrainQueue();
             }
         }

@@ -39,3 +39,27 @@ jobs:
       - name: Run Windows desktop UI and safety checks
         shell: powershell
         run: powershell -STA -File .\tests\windows-desktop.ps1 -App $env:APP_DIR
+
+      - name: Check out the Preview 12 baseline for upgrade verification
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: cc77b22e9237201eb42080930a2e851ff3bf045c
+          path: .ci-previous
+          persist-credentials: false
+
+      - name: Verify install, Start menu, upgrade and removal on disposable Windows
+        if: github.event_name == 'push'
+        timeout-minutes: 20
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $venv = (Resolve-Path '.\.venv').Path
+          & .\.ci-previous\windows\build.ps1 -Venv $venv
+          & .\windows\build.ps1
+          function Get-BuiltPackage($Root) {
+              $folders = @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'ParachutingSetup.exe') })
+              if ($folders.Count -ne 1) { throw 'Expected one setup executable per build.' }
+              return $folders[0].FullName
+          }
+          & .\windows\Verify-Installation.ps1 -Previous (Get-BuiltPackage '.\.ci-previous\dist') -Package (Get-BuiltPackage '.\dist')

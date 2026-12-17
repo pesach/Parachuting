@@ -104,6 +104,20 @@ For developers, the separate session server accepts these model IDs with `serve 
 - **Keyboard shortcuts** — **Enter** or **Ctrl+Enter** to run (**Shift+Enter** for a new line), **Enter** / **Y** when **Approve once** is focused, **Ctrl+Space** for push-to-talk (toggle in Settings), and **Ctrl+Alt+F9** (or **Esc** twice) to stop immediately.
 - **System tray, queue & notifications** — Minimize **Preview** or **Background** tasks to keep working in the tray with notifications when approval or input is needed (**Drive** stops on minimize for safety). Queue follow-up tasks while busy, view **History** to reuse past requests, set recurring **Preview-only** scheduled checks, and use **⚙ → Check for updates** for SHA-256-verified upgrades.
 
+## Preview 13 in development
+
+The download above is still Preview 12. These changes are available in the source build.
+
+- **Take over Drive.** Physical mouse or keyboard activity outside the panel during planning or input interrupts Drive. Choose **Resume** or say “continue” with hands-free listening already on. Parachuting checks a fresh view and asks again before acting. If input may have been partially sent, check the target and start a new request. **Stop** clears queued work.
+- **Give slow apps time.** Saved routines briefly wait for a missing button. Ambiguous matches stop the routine. For multi-step tasks, Parachuting checks for a visible change and blocks a repeated identical action on an apparently unchanged window. A visual change alone cannot confirm success.
+- **Check your microphone.** Watch the local level while speaking. In Settings, change the default input in Windows or choose another microphone for a transcription provider. The provider recorder discards digital silence before transcription and warns about very quiet audio before cloud sharing.
+- **Keep details private.** Task notifications omit titles, proposed input and model replies. Windows masks detected password fields before encoding the selected window. Custom controls can hide their purpose from Windows. Review what is visible and use **Never share** for sensitive apps.
+- **Avoid competing tasks.** Only one Parachuting task can control input per Windows user session. Read-only Preview remains available. A model stream that ends without the required completion signal cannot authorize an action.
+
+### Optional server configuration
+
+Server requests may use the configured model for each role. To permit additional exact model IDs, set `allowed_providers`, `allowed_deciders` or `allowed_live_providers` in the user configuration or an explicitly selected configuration file. The corresponding `FREEFALL_ALLOWED_PROVIDERS`, `FREEFALL_ALLOWED_DECIDERS` and `FREEFALL_ALLOWED_LIVE_PROVIDERS` variables accept comma-separated specifications. Automatic project-local `freefall.toml` loading accepts tuning settings only. Move trusted routing settings into user configuration. The Windows panel still uses its own provider settings.
+
 ## Guided Preview and privacy
 
 New in **Preview 12** — follow a task step by step, ask about a selected area, or block an app from capture and control.

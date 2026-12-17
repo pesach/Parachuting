@@ -1,6 +1,8 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import sys
 import uuid
+from contextlib import contextmanager
 from io import BytesIO
 
 from PIL import Image
@@ -151,6 +153,33 @@ class WireSink(Executor):
         return ExecResult(cmd, posted_t=s.clock.now())
 
 
+@contextmanager
+def _acting_session(dry_run: bool):
+    """Match the Windows desktop lease. The kernel removes it on last close, even after a crash."""
+    if dry_run or sys.platform != "win32":
+        yield
+        return
+
+    import win32api
+    import win32con
+    import win32event
+    import win32security
+
+    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        sid = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+        name = "Local\\Parachuting.Acting." + win32security.ConvertSidToStringSid(sid)
+    finally:
+        token.Close()
+    handle = win32event.CreateEvent(None, True, False, name)
+    try:
+        if win32api.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            raise ValueError("Another Parachuting task controls input. Stop it or use Preview.")
+        yield
+    finally:
+        handle.Close()
+
+
 class SessionBrain(Brain):
     async def _dispatch(self, cmd, timing, frame, assessment=None):
         if cmd.verb == "point":
@@ -210,11 +239,16 @@ class SessionBrain(Brain):
         return result
 
     async def run(self, task):
-        result = await super().run(task)
+        with _acting_session(self.cfg.dry_run):
+            result = await super().run(task)
         await self.report_updates()
         return result
 
     async def raw(self, lines):
+        with _acting_session(self.cfg.dry_run):
+            return await self._run_batch(lines)
+
+    async def _run_batch(self, lines):
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")

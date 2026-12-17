@@ -235,6 +235,18 @@ public static partial class Desktop
         if (String.IsNullOrEmpty(before) || String.IsNullOrEmpty(after)) return false;
         if (before == after) return true;
         if (!hasPoint) return false;
+        return ComparePixels(before,after,x,y,true);
+    }
+
+    // Result observation tolerates minor animation everywhere. Authorization always
+    // uses Matches above and retains an exact region around the action.
+    public static bool VisiblySame(string before,string after)
+    {
+        return before==after || ComparePixels(before,after,0,0,false);
+    }
+
+    static bool ComparePixels(string before,string after,int x,int y,bool exactPoint)
+    {
         using (var a = new MemoryStream(Convert.FromBase64String(before)))
         using (var b = new MemoryStream(Convert.FromBase64String(after)))
         using (var first = new Bitmap(a))
@@ -260,7 +272,7 @@ public static partial class Desktop
                         int delta = Math.Abs(rowA[i]-rowB[i]) + Math.Abs(rowA[i+1]-rowB[i+1]) +
                             Math.Abs(rowA[i+2]-rowB[i+2]);
                         if (delta == 0) continue;
-                        if (Math.Abs(i/3-x)<=64 && Math.Abs(j-y)<=64) return false;
+                        if (exactPoint && Math.Abs(i/3-x)<=64 && Math.Abs(j-y)<=64) return false;
                         total += delta;
                         if (total > 3L*w*h/10 || (delta>24 && ++changed>Math.Min(1024,w*h/500))) return false;
                     }
