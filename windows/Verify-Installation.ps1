@@ -100,15 +100,17 @@ public static class RemovalDialog {
 }
 "@
 
-function Confirm-SetupExit($Process) {
-    if (!$Process.WaitForExit(60000) -or $Process.ExitCode -ne 0) { throw 'Package process failed.' }
+function Confirm-SetupExit($Process,[int]$Timeout=60000) {
+    # Windows PowerShell can lose ExitCode after WaitForExit without a retained handle.
+    [void]$Process.Handle
+    if (!$Process.WaitForExit($Timeout)) { throw 'Package process timed out.' }
+    if ($Process.ExitCode -ne 0) { throw ('Package exit code was ['+$Process.ExitCode+'].') }
 }
 
 function Install-PackageVersion($Directory,$Action) {
     $setup=(Resolve-Path -LiteralPath (Join-Path $Directory 'ParachutingSetup.exe')).Path
     $process=Start-Process -FilePath $driver -ArgumentList ('"{0}" {1}' -f $setup,$Action) -NoNewWindow -PassThru
-    if (!$process.WaitForExit(180000)) { throw ($Action+' dialog timed out.') }
-    Confirm-SetupExit $process
+    Confirm-SetupExit $process 180000
     if ((Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ne $root) { throw 'Registration mismatch.' }
     # The pinned Preview 12 installer recorded AssemblyVersion. Only the upgrade has a release label.
     if ($Action -eq 'Update' -and (Get-ItemPropertyValue -LiteralPath $key -Name DisplayVersion) -cne (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion) {
