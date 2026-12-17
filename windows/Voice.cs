@@ -21,6 +21,17 @@ public sealed class Voice : IDisposable
         var update=InputLevel;
         if (update != null) update(level);
     }
+    // These notifications are local to live dictation. Never send file audio or
+    // partial speech through the normal request or task queue.
+    internal event Action<string> Hypothesis;
+    internal event Action RecordingStarted;
+    internal event Action Submitted;
+    void Submit(string phrase)
+    {
+        transcript(phrase);
+        var submitted=Submitted;
+        if(submitted!=null) submitted();
+    }
     private bool continuous;
     private bool finishing;
     private bool disposed;
@@ -94,7 +105,7 @@ public sealed class Voice : IDisposable
                 string phrase = e.Result.Text.Trim();
                 if (phrase.Length == 0) return;
                 Post(source, delegate {
-                    if (continuous) transcript(phrase);
+                    if (continuous) Submit(phrase);
                     else
                     {
                         if (words.Length != 0) words.Append(' ');
@@ -114,7 +125,10 @@ public sealed class Voice : IDisposable
                     else
                     {
                         status("Microphone off");
-                        if (!disposed && engine == null) transcript(words.ToString());
+                        if (!disposed && engine == null) {
+                            if(fromFile) transcript(words.ToString());
+                            else Submit(words.ToString());
+                        }
                     }
                 });
             };
@@ -127,6 +141,15 @@ public sealed class Voice : IDisposable
             }
             else
             {
+                var started=RecordingStarted;
+                if(started!=null) started();
+                source.SpeechHypothesized += delegate(object sender, SpeechHypothesizedEventArgs e) {
+                    string partial=e.Result.Text;
+                    Post(source, delegate {
+                        var update=Hypothesis;
+                        if(Listening && update!=null) update(partial);
+                    });
+                };
                 source.AudioLevelUpdated += delegate(object sender, AudioLevelUpdatedEventArgs e) {
                     Post(source, delegate { if (Listening) ReportLevel(e.AudioLevel); });
                 };
