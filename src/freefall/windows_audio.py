@@ -98,16 +98,47 @@ async def record(spec):
     report_at = 0
     quiet = True
     finished = threading.Event()
+    warm_ready = threading.Event()
+    partial_busy = threading.Lock()
+    stdout_lock = threading.Lock()
+    next_partial = rate * 2  # Wait ~1s of 16-bit mono audio before first partial.
     submit = []
+    local = is_local(spec)
+
+    def emit(payload):
+        with stdout_lock:
+            print(json.dumps(payload), flush=True)
+
+    def warm_local():
+        try:
+            from .audio.local_speech import _run
+            _run(spec, None)
+            warm_ready.set()
+        except Exception:
+            pass
+
+    def emit_partial(snapshot):
+        try:
+            from .audio.local_speech import _run
+            text = _run(spec, snapshot, rate).strip()
+            if text and not finished.is_set():
+                emit({"partial": text})
+        except Exception:
+            pass
+        finally:
+            partial_busy.release()
 
     def wait_for_user():
         if sys.stdin.readline().strip() == "finish":
             submit.append(True)
         finished.set()
 
+    if local:
+        threading.Thread(target=warm_local, daemon=True).start()
+
     with sd.RawInputStream(device=index, samplerate=rate, channels=1, dtype="int16") as stream:
         threading.Thread(target=wait_for_user, daemon=True).start()
-        print('{"ready":true}', flush=True)
+        emit({"ready": True})
         while not finished.is_set() and len(audio) < rate * 2 * 60:
             block, overflow = stream.read(rate // 20)
             if overflow:
@@ -118,11 +149,15 @@ async def record(spec):
             quiet = quiet and peak_db < -60.0
             if len(audio) >= report_at:
                 level = max(0, min(100, round((peak_db + 72) * 100 / 72)))
-                print(json.dumps({"level": level}), flush=True)
+                emit({"level": level})
                 report_at = len(audio) + rate * 2 // 5
                 peak_db = -120.0
+            if local and not quiet and warm_ready.is_set() and len(audio) >= next_partial:
+                if partial_busy.acquire(blocking=False):
+                    next_partial = len(audio) + rate * 2
+                    threading.Thread(target=emit_partial, args=(bytes(audio),), daemon=True).start()
     if not finished.is_set():
-        print('{"full":true}', flush=True)
+        emit({"full": True})
         finished.wait()
     if not submit or len(audio) < rate // 2:
         return {"error": "Speak for at least a quarter second after Recording appears. No audio sent."}
@@ -131,8 +166,8 @@ async def record(spec):
         return {"error": "No sound detected. Unmute and try again or change the microphone in Settings. No audio sent."}
     if spec in CLOUD:
         if quiet:
-            print('{"quiet":true}', flush=True)
-        print('{"confirm":true}', flush=True)
+            emit({"quiet": True})
+        emit({"confirm": True})
         if sys.stdin.readline().strip() != "transcribe":
             return {"error": "Recording discarded."}
     try:

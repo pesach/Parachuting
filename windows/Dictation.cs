@@ -24,6 +24,7 @@ partial class Program
         public int? level {get;set;}
         public bool installed {get;set;}
         public int? progress {get;set;}
+        public string partial {get;set;}
         public string text {get;set;}
         public string error {get;set;}
     }
@@ -74,7 +75,7 @@ partial class Program
                   "Download once. Audio stays on this PC. "+(SpeechVendor=="canary"?"Uses Windows language or English. ":""))+
                 "Hold the mic, then review the text before Run. Hands-free and WAV files use Windows speech.";
         };
-        picker.SelectedIndex=0;
+        picker.SelectedIndex=WhisperSmallReady()?Array.IndexOf(SpeechSpecs,"whisper:small"):0;
         Btn("DownloadSpeech").Click+=delegate {Dictate("install",false);};
         Btn("Devices").Click+=delegate {
             if(SpeechSpec!="windows") {Dictate("devices",false);return;}
@@ -84,6 +85,16 @@ partial class Program
         };
         Btn("SaveSpeechKey").Click+=delegate {SaveProviderKey(SpeechVendor,box,feedback);};
         Btn("RemoveSpeechKey").Click+=delegate {RemoveProviderKey(SpeechVendor,box,feedback);};
+    }
+    static bool WhisperSmallReady()
+    {
+        if(!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"runtime\python.exe"))) return false;
+        string localAppData=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if(String.IsNullOrEmpty(localAppData)) return false;
+        string dir=Path.Combine(localAppData,"Parachuting","models","whisper-small-quantized");
+        foreach(string name in new[]{"config.json","vocab.json","added_tokens.json","encoder_model_quantized.onnx","decoder_model_merged_quantized.onnx"})
+            if(!File.Exists(Path.Combine(dir,name))) return false;
+        return true;
     }
     void StartSpeech()
     {
@@ -187,6 +198,10 @@ partial class Program
                         if(!finishingSpeech) ShowInputLevel(reply.level.Value);
                         continue;
                     }
+                    if(reply.partial!=null) {
+                        if(!finishingSpeech && !String.IsNullOrWhiteSpace(reply.partial)) PrepareButton(reply.partial);
+                        continue;
+                    }
                     if(reply.quiet) {quiet=true;continue;}
                     if(reply.progress.HasValue) {
                         Status("Downloading and checking "+spec+" · "+reply.progress+"%");
@@ -203,6 +218,8 @@ partial class Program
                         else Status("Using your Windows default. Choose another microphone only if needed.");
                     } else if(reply.ready) {
                         if(!finishingSpeech) {
+                            DiscardDraft();
+                            PrepareButton(null);
                             record.Content="Finish recording";
                             record.IsEnabled=!hold;
                             Label("Recording","#F85A2A");

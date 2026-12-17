@@ -27,6 +27,7 @@ public sealed class Voice : IDisposable
     internal event Action RecordingStarted;
     internal event Action Submitted;
     internal event Action NoFinalSpeech;
+    internal event Action<string> FallbackDraft;
     // Keep free dictation loaded. Exact button phrases give Windows a second
     // grammar for names it would otherwise hear as unrelated words.
     internal void HintButtons(string[] names)
@@ -37,8 +38,9 @@ public sealed class Voice : IDisposable
         phrase.Append(new Choices("click","press"));
         phrase.Append("the",0,1);
         phrase.Append(new Choices(names));
-        phrase.Append("button");
-        engine.LoadGrammarAsync(new Grammar(phrase));
+        phrase.Append("button",0,1);
+        var grammar=new Grammar(phrase) {Priority=1};
+        engine.LoadGrammarAsync(grammar);
     }
     void Submit(string phrase)
     {
@@ -109,16 +111,24 @@ public sealed class Voice : IDisposable
         continuous = handsFree;
         readingFile = file != null;
         var words = new StringBuilder();
+        string lastHypothesis = "";
+        string rejectedPhrase = "";
         string failure = "Install Windows speech recognition for your language or type a request.";
         try
         {
             var source = new SpeechRecognitionEngine();
             engine = source;
             source.LoadGrammar(new DictationGrammar());
+            try {
+                source.EndSilenceTimeout = TimeSpan.FromMilliseconds(350);
+                source.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(550);
+            } catch (Exception) { /* Keep engine defaults if unsupported. */ }
             source.SpeechRecognized += delegate(object sender, SpeechRecognizedEventArgs e) {
                 string phrase = e.Result.Text.Trim();
                 if (phrase.Length == 0) return;
                 Post(source, delegate {
+                    lastHypothesis = "";
+                    rejectedPhrase = "";
                     if (continuous) Submit(phrase);
                     else
                     {
@@ -129,18 +139,31 @@ public sealed class Voice : IDisposable
                     }
                 });
             };
+            source.SpeechRecognitionRejected += delegate(object sender, SpeechRecognitionRejectedEventArgs e) {
+                string rejected = e.Result != null ? e.Result.Text.Trim() : "";
+                if (rejected.Length == 0) return;
+                Post(source, delegate { rejectedPhrase = rejected; });
+            };
             source.RecognizeCompleted += delegate(object sender, RecognizeCompletedEventArgs e) {
                 Post(source, delegate {
                     // SAPI marks a normal RecognizeAsyncStop as cancelled too.
                     // An explicit Stop detaches this engine, so Post ignores its completion.
                     bool deliver = (finishing || (readingFile && !e.Cancelled)) && e.Error == null;
                     bool fromFile = readingFile;
+                    string fallback = rejectedPhrase.Length != 0 ? rejectedPhrase : lastHypothesis;
                     Close();
                     if (!deliver) status(fromFile ? "Could not read the WAV file." : "Listening stopped. Check your microphone and try again.");
                     else if (words.Length == 0) {
-                        status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold the mic to retry or change the default input in Settings.");
-                        var missing=NoFinalSpeech;
-                        if(!fromFile && missing!=null) missing();
+                        if (!fromFile && !continuous && fallback.Length != 0) {
+                            var draft = FallbackDraft;
+                            if (draft != null) draft(fallback);
+                            var missing = NoFinalSpeech;
+                            if (missing != null) missing();
+                        } else {
+                            status(fromFile ? "No speech recognized in this file." : "No speech recognized. Hold the mic to retry or change the default input in Settings.");
+                            var missing = NoFinalSpeech;
+                            if (!fromFile && missing != null) missing();
+                        }
                     }
                     else
                     {
@@ -164,8 +187,10 @@ public sealed class Voice : IDisposable
                 var started=RecordingStarted;
                 if(started!=null) started();
                 source.SpeechHypothesized += delegate(object sender, SpeechHypothesizedEventArgs e) {
-                    string partial=e.Result.Text;
+                    string partial=e.Result.Text.Trim();
+                    if (partial.Length == 0) return;
                     Post(source, delegate {
+                        lastHypothesis = partial;
                         var update=Hypothesis;
                         if(Listening && update!=null) update(partial);
                     });

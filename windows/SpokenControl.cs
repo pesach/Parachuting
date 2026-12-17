@@ -43,11 +43,21 @@ partial class Program
             "For this session, Drive and Background can use the default mic for 20 seconds per step. Anyone who reads the code aloud can approve. Requires English Windows speech and turns off hands-free.");
         var panel=Get<StackPanel>("Review");
         panel.Children.Insert(panel.Children.IndexOf(Btn("Allow")),spokenPrompt);
-        voice.RecordingStarted+=delegate { DiscardDraft(); PrepareButton(null); };
+        bool usedFallback=false;
+        voice.RecordingStarted+=delegate { usedFallback=false; DiscardDraft(); PrepareButton(null); };
         voice.Hypothesis+=PrepareButton;
+        voice.FallbackDraft+=delegate(string text) {
+            if(active!=null || review) return;
+            usedFallback=true;
+            Request.Text=text;
+            Status(draft!=null && draft.Matched
+                ?"Found button \""+draft.Name+"\". Windows did not confirm the ending — review the draft and press Run."
+                :"Windows speech did not confirm the ending — review the draft and press Run.");
+        };
         voice.NoFinalSpeech+=delegate {
-            if(draft!=null && draft.Matched)
+            if(!usedFallback && draft!=null && draft.Matched)
                 Status("Found a button while you spoke, but Windows did not confirm the full request. Nothing was sent. Please try again or type it.");
+            usedFallback=false;
             DiscardDraft();
         };
         voice.Submitted+=delegate {
@@ -131,7 +141,7 @@ partial class Program
             if(draft.Matched) {draft.Matched=false;break;}
             draft.Matched=Int32.TryParse(item.Groups[1].Value,out draft.X) && Int32.TryParse(item.Groups[2].Value,out draft.Y);
         }
-        if(voice.Listening && active==null)
+        if((voice.Listening || (recording!=null && !finishingSpeech)) && active==null)
             Status(draft.Matched?"Button found locally. Finish speaking to review.":"Listening for a button name…");
     }
 
