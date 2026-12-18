@@ -34,11 +34,20 @@ __all__ = [
     "ProviderError",
     "IncompleteResponse",
     "checked_stream",
+    "unreadable_reply",
 ]
 
 
 class ProviderError(RuntimeError):
     """Raised for HTTP or protocol errors. Message must not contain secrets."""
+
+
+def unreadable_reply(exc: BaseException) -> bool:
+    """True when Ollama's Qwen tool-call parser aborted an otherwise valid stream."""
+    if not isinstance(exc, ProviderError):
+        return False
+    text = str(exc).lower()
+    return "xml syntax error" in text or "tool call parsing failed" in text
 
 
 class IncompleteResponse(ProviderError):

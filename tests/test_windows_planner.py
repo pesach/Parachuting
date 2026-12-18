@@ -182,3 +182,40 @@ def test_step_local_open_source_providers_validation():
             "history": [],
         }))
         assert loopback_ep == {"error": "Select a locally installed vision model."}
+
+
+def test_step_retries_once_on_ollama_unreadable_reply(monkeypatch):
+    import asyncio
+    import base64
+    from io import BytesIO
+    from PIL import Image
+    from freefall.providers.base import ProviderError
+
+    buf = BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, "JPEG")
+    jpeg_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    calls = {"n": 0}
+
+    class FakeOllama:
+        name = "ollama:qwen2.5vl:7b"
+        requires_finish = False
+
+        async def stream(self, messages, *, images=(), tools=(), max_tokens=256):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ProviderError("HTTP 500 from localhost: XML syntax error on line 3: unexpected EOF")
+            yield 'done "Ready"'
+
+    monkeypatch.setattr(windows, "get_provider", lambda spec, cfg: FakeOllama())
+    res = asyncio.run(windows.step({
+        "spec": "ollama:qwen2.5vl:7b",
+        "mode": "Preview",
+        "jpeg": jpeg_b64,
+        "request": "Check window",
+        "controls": "",
+        "history": [],
+    }))
+    assert calls["n"] == 2
+    assert res["op"] == "done"
+    assert res["text"] == "Ready"

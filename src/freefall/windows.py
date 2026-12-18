@@ -16,7 +16,7 @@ from .commands import Command, coordinate_space, parse_all
 from .config import Config
 from .providers import Frame, Message, ProviderError, get_provider
 from .providers._http import aclose_all, client
-from .providers.base import IncompleteResponse, checked_stream
+from .providers.base import IncompleteResponse, checked_stream, unreadable_reply
 
 
 def windows_key(command):
@@ -199,8 +199,15 @@ async def step(data):
                 return {"error": "Codex CLI failed. Check codex login status, CLI updates and model access."}
         else:
             messages = [Message("system", system), Message("user", user)]
-            pieces = [s async for s in checked_stream(provider, messages, images=[frame], max_tokens=256)]
-            line = "".join(pieces).strip().strip(chr(96)).strip()
+            for attempt in range(2):
+                try:
+                    pieces = [s async for s in checked_stream(provider, messages, images=[frame], max_tokens=256)]
+                    line = "".join(pieces).strip().strip(chr(96)).strip()
+                    break
+                except ProviderError as error:
+                    if attempt == 0 and local_vendor and unreadable_reply(error):
+                        continue
+                    raise
     except httpx.TimeoutException:
         return {"error": "Vision request timed out. Try a smaller model or a smaller window."}
     except httpx.ConnectError:

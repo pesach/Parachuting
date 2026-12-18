@@ -29,6 +29,7 @@ partial class Program
     bool folded, closing, hotkey, loadingReview;
     CancellationTokenSource active;
     TaskCompletionSource<bool> approval;
+    long approvalShownAt;
     TaskCompletionSource<string> choicePrompt;
     sealed class QueuedTask { public long Hwnd; public object Identity; public string Title, Mode, Request; }
     readonly List<QueuedTask> taskQueue = new List<QueuedTask>();
@@ -186,10 +187,13 @@ partial class Program
         Hands.Checked+=delegate { if(LiveBusy) {Hands.IsChecked=false;return;} StopNarration(); voice.Start(true); talk.IsEnabled=!voice.Listening; };
         Hands.Unchecked+=delegate { voice.Stop(); talk.IsEnabled=active==null; };
         win.PreviewKeyDown+=(s,e)=>{
-            if(approval!=null && Btn("Allow").IsKeyboardFocused && (e.Key==Key.Y || e.Key==Key.Enter)) {
-                e.Handled=true;
-                if(!e.IsRepeat && Keyboard.Modifiers==ModifierKeys.None) approval.TrySetResult(true);
-                return;
+            if(approval!=null && (e.Key==Key.Y || e.Key==Key.Enter || e.Key==Key.Space)) {
+                if(!IsApprovalArmed()) { e.Handled=true; return; }
+                if(Btn("Allow").IsKeyboardFocused && (e.Key==Key.Y || e.Key==Key.Enter)) {
+                    e.Handled=true;
+                    if(!e.IsRepeat && Keyboard.Modifiers==ModifierKeys.None) approval.TrySetResult(true);
+                    return;
+                }
             }
             if(e.Key!=Key.Escape) return;
             if(Guiding) {
@@ -359,6 +363,10 @@ partial class Program
         var image=new RenderTargetBitmap(bmp.PixelWidth,bmp.PixelHeight,96,96,PixelFormats.Pbgra32);
         image.Render(v); return image;
     }
+    bool IsApprovalArmed()
+    {
+        return Stopwatch.GetTimestamp()-approvalShownAt >= (long)(0.35*Stopwatch.Frequency);
+    }
     async Task<bool> Approve(string jpeg,Plan plan,string title,CancellationToken token)
     {
         active.CancelAfter(Timeout.Infinite);
@@ -379,6 +387,7 @@ partial class Program
         Btn("Allow").ToolTip="With this button focused, press Enter or Y.";
         Btn("Fold").IsEnabled=false;
         Status(preview?"Preview only. No input sent.":"Check the action and target. Stop rejects this request.");
+        approvalShownAt=Stopwatch.GetTimestamp();
         approval=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try {
             if(!preview && !review) BeginSpokenApproval(token);
