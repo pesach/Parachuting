@@ -801,7 +801,8 @@ public static partial class Desktop
             CheckDrive();
             if (GetForegroundWindow()!=h)
             {
-                Require(SetForegroundWindow(h), "Bring the selected window to the front.");
+                // SetForegroundWindow can return false even when the window settles into the foreground.
+                SetForegroundWindow(h);
                 var wait=Stopwatch.StartNew();
                 while (GetForegroundWindow()!=h && wait.ElapsedMilliseconds<500)
                 {

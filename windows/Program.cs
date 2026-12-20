@@ -378,7 +378,10 @@ partial class Program
         Get<Image>("Shot").MaxHeight=270;
         Get<ScrollViewer>("Zoom").HorizontalScrollBarVisibility=Get<ScrollViewer>("Zoom").VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
         Get<Image>("Shot").Source=jpeg==null?null:Picture(jpeg,plan);
-        Get<TextBlock>("Action").Text=localRequest!=null?"The ring marks the button in "+title+". No click was sent.":mode+" • "+title+"\n"+(mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:plan.ToString());
+        string detail=mode=="Background" && plan.op=="type"?"Replace entire field with\n"+plan.text:
+            mode=="Drive" && plan.op=="key" && String.Equals(plan.text,"enter",StringComparison.OrdinalIgnoreCase)?
+            "Press Enter (may submit a focused form or message)":plan.ToString();
+        Get<TextBlock>("Action").Text=localRequest!=null?"The ring marks the button in "+title+". No click was sent.":mode+" • "+title+"\n"+detail;
         Get<StackPanel>("ChoiceButtons").Visibility=Visibility.Collapsed;
         Btn("Allow").Visibility=Visibility.Visible;
         Get<StackPanel>("Review").Visibility=Visibility.Visible;
