@@ -22,7 +22,11 @@ partial class Program
             catch(InvalidOperationException) {}
             catch(System.ComponentModel.Win32Exception) {}
         }
-        public async Task<Plan> Think(object data,CancellationToken token,bool codex,string provider=null)
+        sealed class WorkerEvent {
+            public string @event {get;set;}
+            public string text {get;set;}
+        }
+        public async Task<Plan> Think(object data,CancellationToken token,bool codex,string provider=null,Action<string> onProgress=null)
         {
             token.ThrowIfCancellationRequested();
             if(!started) {
@@ -52,9 +56,18 @@ partial class Program
             var input=proc.StandardInput.BaseStream;
             await input.WriteAsync(bytes,0,bytes.Length,token);
             await input.FlushAsync(token);
-            var result=await proc.StandardOutput.ReadLineAsync();
-            token.ThrowIfCancellationRequested();
-            if(result==null) throw new InvalidOperationException("Planner exited early. Check the bundled runtime.");
+            string result=null;
+            while(true) {
+                result=await proc.StandardOutput.ReadLineAsync();
+                token.ThrowIfCancellationRequested();
+                if(result==null) throw new InvalidOperationException("Planner exited early. Check the bundled runtime.");
+                var ev=json.Deserialize<WorkerEvent>(result);
+                if(ev!=null && ev.@event=="status" && !String.IsNullOrEmpty(ev.text)) {
+                    if(onProgress!=null) onProgress(ev.text);
+                    continue;
+                }
+                break;
+            }
             var plan=json.Deserialize<Plan>(result);
             if(plan!=null && plan.error!=null) Diagnostic("planner",plan.error);
             return plan;

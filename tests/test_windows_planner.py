@@ -219,3 +219,56 @@ def test_step_retries_once_on_ollama_unreadable_reply(monkeypatch):
     assert calls["n"] == 2
     assert res["op"] == "done"
     assert res["text"] == "Ready"
+
+
+def test_python_csharp_plan_contract():
+    from pathlib import Path
+    import re
+    program_cs = (Path(__file__).resolve().parents[1] / "windows" / "Program.cs").read_text(encoding="utf-8")
+    m = re.search(r"public class Plan\s*\{(.*?)\n    \}", program_cs, re.S)
+    assert m, "Could not locate class Plan in windows/Program.cs"
+    cs_fields = set(re.findall(r"public\s+\S+\s+(\w+)\s*\{\s*get\s*;\s*set\s*;\s*\}", m.group(1)))
+    assert {"op", "x", "y", "endX", "endY", "amount", "text", "choices", "error"}.issubset(cs_fields)
+
+    samples = [
+        windows.plan_command("click 100 200", "Drive", "pixels", 800, 600, 800, 600),
+        windows.plan_command("drag 10 20 100 120", "Drive", "pixels", 800, 600, 800, 600),
+        windows.plan_command("scroll 10 20 0 -3", "Drive", "pixels", 800, 600, 800, 600),
+        windows.plan_command('ask "Which?" ["A", "B"]', "Drive", "pixels", 800, 600, 800, 600),
+        windows.plan_command('done "All set"', "Preview", "pixels", 800, 600, 800, 600),
+        windows.plan_command("invalid", "Preview", "pixels", 800, 600, 800, 600),
+    ]
+    for sample in samples:
+        assert set(sample.keys()).issubset(cs_fields), f"Unknown Plan field(s): {set(sample.keys()) - cs_fields}"
+
+
+def test_step_emits_typed_status_events(monkeypatch):
+    import asyncio
+    import base64
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, "JPEG")
+    jpeg_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    class FakeProvider:
+        name = "openai:gpt-4.1-mini"
+        requires_finish = False
+
+        async def stream(self, messages, *, images=(), tools=(), max_tokens=256):
+            yield 'done "OK"'
+
+    monkeypatch.setattr(windows, "get_provider", lambda spec, cfg: FakeProvider())
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    events = []
+    res = asyncio.run(windows.step({
+        "spec": "openai:gpt-4.1-mini",
+        "mode": "Preview",
+        "jpeg": jpeg_b64,
+        "request": "Check",
+        "controls": "",
+        "history": [],
+    }, emit=events.append))
+    assert events == ["Preparing frame", "Connecting to model", "Receiving response"]
+    assert res["op"] == "done"

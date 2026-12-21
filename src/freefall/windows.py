@@ -107,7 +107,7 @@ def _is_loopback_v1(url) -> bool:
     return url.scheme == "http" and (url.hostname or "").lower() in {"localhost", "127.0.0.1"}
 
 
-async def step(data):
+async def step(data, emit=None):
     spec = data["spec"]
     vendor, _, model = spec.partition(":")
     if vendor not in ({"codex", "openai", "anthropic", "gemini", "openrouter"} | LOCAL_VENDORS) or not re.fullmatch(
@@ -139,6 +139,8 @@ async def step(data):
         if vendor in {"openai", "anthropic", "gemini", "openrouter"}:
             return {"error": "Add your API key in Settings (or Setup guide) to connect this provider."}
         return {"error": "Set " + cfg.key_envs[vendor][0] + " and reopen Parachuting."}
+    if emit:
+        emit("Preparing frame")
     with Image.open(BytesIO(base64.b64decode(data["jpeg"], validate=True))) as im:
         w, h = im.size
         limit = 1280
@@ -188,6 +190,8 @@ async def step(data):
     user = json.dumps(dict(request=data["request"], history=[] if data.get("area") else data["history"],
                            controls=labels[:160]), ensure_ascii=False)
     try:
+        if emit:
+            emit("Connecting to model")
         if vendor == "codex":
             try:
                 line = codex_command(model, system, user, frame)
@@ -201,7 +205,13 @@ async def step(data):
             messages = [Message("system", system), Message("user", user)]
             for attempt in range(2):
                 try:
-                    pieces = [s async for s in checked_stream(provider, messages, images=[frame], max_tokens=256)]
+                    pieces = []
+                    notified_stream = False
+                    async for s in checked_stream(provider, messages, images=[frame], max_tokens=256):
+                        if emit and not notified_stream and s:
+                            emit("Receiving response")
+                            notified_stream = True
+                        pieces.append(s)
                     line = "".join(pieces).strip().strip(chr(96)).strip()
                     break
                 except ProviderError as error:
@@ -351,6 +361,10 @@ def serve_mcp():
 async def worker(persistent):
     """One task per process. Reuse HTTP connections only within the approved task."""
     bound = False
+
+    def emit(text):
+        print(json.dumps({"event": "status", "text": text}), flush=True)
+
     try:
         for line in sys.stdin if persistent else [sys.stdin.read()]:
             try:
@@ -358,7 +372,7 @@ async def worker(persistent):
                 if not bound and data["spec"].startswith("codex:") and os.name == "nt":
                     bind_worker()
                     bound = True
-                result = await step(data)
+                result = await step(data, emit=emit if persistent else None)
             except (KeyError, ValueError, TypeError):
                 result = {"error": "Invalid planner input or response. Check the model and capture."}
             except OSError:

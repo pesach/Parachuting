@@ -717,7 +717,8 @@ partial class Program
                     receipt.Stage="Model request";
                     Label("Thinking","#F85A2A");
                     Status("Waiting for "+providerName+" • step "+(i+1));
-                    p=await Task.Run(()=>planner.Think(new {spec,endpoint,request=plannerRequest,mode=taskMode,jpeg,controls,history,area,walkthrough},token,provider=="codex",provider),token);
+                    p=await Task.Run(()=>planner.Think(new {spec,endpoint,request=plannerRequest,mode=taskMode,jpeg,controls,history,area,walkthrough},token,provider=="codex",provider,
+                        stage=>win.Dispatcher.BeginInvoke(new Action(()=>{ if(active!=null && !token.IsCancellationRequested) Status(stage+" • "+providerName+" • step "+(i+1)); }))),token);
                     token.ThrowIfCancellationRequested();
                     if(p!=null && p.error==null) Step("Received model response");
                 }
